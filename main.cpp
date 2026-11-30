@@ -30,13 +30,11 @@
 
 #include <iostream>
 
+// WINDOW:
 int glWindowWidth = 800;
 int glWindowHeight = 600;
 int retina_width, retina_height;
 GLFWwindow* glWindow = NULL;
-
-const unsigned int SHADOW_WIDTH = 2048;
-const unsigned int SHADOW_HEIGHT = 2048;
 
 glm::mat4 model;
 GLuint modelLoc;
@@ -55,29 +53,34 @@ GLuint lightDirLoc;
 glm::vec3 lightColor;
 GLuint lightColorLoc;
 
-gps::Camera myCamera(
-				glm::vec3(0.0f, 2.0f, 5.5f), 
-				glm::vec3(0.0f, 0.0f, 0.0f),
-				glm::vec3(0.0f, 1.0f, 0.0f));
-
-float cameraSpeed = 0.0f;
-
 float angleY = 1.5f;
 
-// Timp:
+// RENDERER:
+bool wireframeMode = false;
+
+// CAMERA:
+gps::Camera myCamera(
+				glm::vec3(0.0f, 2.0f, 5.5f),
+				glm::vec3(0.0f, 0.0f, 0.0f),
+				glm::vec3(0.0f, 1.0f, 0.0f));
+float cameraSpeed = 0.0f;
+
+
+
+// TIMP:
 float deltaTime = 0.0f;
 float lastFrame = 0.0f;
 
-//  Mouse:
+//  MOUSE:
 // Pune in centru mouse-ul la inceput de aplicatie
 float lastX = glWindowWidth / 2.0f;
 float lastY = glWindowHeight / 2.0f;
 bool firstMouse = true;
 
-// Keyboard:
+// KEYBOARD:
 bool pressedKeys[1024];
 
-// Objects:
+// OBJECTS:
 GLfloat lightAngle;
 
 gps::Model3D nanosuit;
@@ -90,10 +93,11 @@ gps::Shader lightShader;
 gps::Shader screenQuadShader;
 gps::Shader depthMapShader;
 
-// Shadows:
+// SHADOWS:
 GLuint shadowMapFBO;
 GLuint depthMapTexture;
-
+const unsigned int SHADOW_WIDTH = 2048;
+const unsigned int SHADOW_HEIGHT = 2048;
 bool showDepthMap;
 
 GLenum glCheckError_(const char *file, int line) {
@@ -128,8 +132,6 @@ void frameBufferResizeCallback(GLFWwindow* window, int width, int height) {
 	lightShader.useShaderProgram();
 	glUniformMatrix4fv(glGetUniformLocation(lightShader.shaderProgram, "projection"), 1, GL_FALSE, glm::value_ptr(projection));
 
-
-
 }
 
 void windowResizeCallback(GLFWwindow* window, int width, int height) {
@@ -144,6 +146,9 @@ void keyboardCallback(GLFWwindow* window, int key, int scancode, int action, int
 	if (key == GLFW_KEY_M && action == GLFW_PRESS)
 		showDepthMap = !showDepthMap;
 
+	if (key == GLFW_KEY_I && action == GLFW_PRESS)
+		wireframeMode = !wireframeMode;
+
 	if (key >= 0 && key < 1024)
 	{
 		if (action == GLFW_PRESS)
@@ -151,6 +156,8 @@ void keyboardCallback(GLFWwindow* window, int key, int scancode, int action, int
 		else if (action == GLFW_RELEASE)
 			pressedKeys[key] = false;
 	}
+
+
 }
 
 void mouseCallback(GLFWwindow* window, double xpos, double ypos) {
@@ -215,6 +222,9 @@ void processMovement()
 	}
 	if (pressedKeys[GLFW_KEY_LEFT_CONTROL]) {
 		myCamera.move(gps::MOVE_DOWN, cameraSpeed);
+	}
+	if (pressedKeys[GLFW_KEY_I]) {
+
 	}
 }
 
@@ -369,19 +379,14 @@ void initFBO() {
 
 glm::mat4 computeLightSpaceTrMatrix() {
 	//TODO - Return the light-space transformation matrix
-	auto lightView = glm::lookAt(lightDir, glm::vec3(0.0f),glm::vec3(0.0f, 1.0f, 0.0f));
+	glm::vec3 lightPostion = lightRotation * glm::vec4(lightDir,1.0f);
+	auto lightView = glm::lookAt(lightPostion, glm::vec3(0.0f),glm::vec3(0.0f, 1.0f, 0.0f));
 	const GLfloat near_plane = 0.1f, far_plane = 6.0f;
 
 	auto lightProj = glm::ortho(-1.0f, 1.0f, -1.0f, 1.0f, near_plane, far_plane);
 	return lightProj * lightView;
 }
 
-/**
- * Traseaza obiectele pe ecran. Trebuie pus manual fiecare obiect.
- * Model * View * Projection 
- * @param shader shaderul de folosit pentru obiect
- * @param depthPass Pentru shadow mapping
- */
 void drawObjects(gps::Shader shader, bool depthPass) {
 		
 	shader.useShaderProgram();
@@ -416,12 +421,12 @@ void renderScene() {
 	deltaTime = currentFrame - lastFrame;
 	lastFrame = currentFrame;
 
+
+
+
+	lightRotation = glm::rotate(glm::mat4(1.0f), glm::radians(lightAngle), glm::vec3(0.0f, 1.0f, 0.0f));
+
 	// depth maps creation pass
-	//TODO - Send the light-space transformation matrix to the depth map creation shader and
-	//		 render the scene in the depth map
-
-
-
 	depthMapShader.useShaderProgram();
 	glUniformMatrix4fv(glGetUniformLocation(depthMapShader.shaderProgram, "lightSpaceTrMatrix"), 1, GL_FALSE, glm::value_ptr(computeLightSpaceTrMatrix()));
 	glViewport(0,0,SHADOW_WIDTH,SHADOW_HEIGHT);
@@ -431,7 +436,6 @@ void renderScene() {
 	glBindFramebuffer(GL_FRAMEBUFFER, 0);
 
 	// render depth map on screen - toggled with the M key
-
 	if (showDepthMap) {
 		glViewport(0, 0, retina_width, retina_height);
 
@@ -450,6 +454,11 @@ void renderScene() {
 	}
 	else {
 
+		if (wireframeMode)
+			glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
+		else
+			glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
+
 		// final scene rendering pass (with shadows)
 		glViewport(0, 0, retina_width, retina_height);
 
@@ -459,8 +468,6 @@ void renderScene() {
 
 		view = myCamera.getViewMatrix();
 		glUniformMatrix4fv(viewLoc, 1, GL_FALSE, glm::value_ptr(view));
-				
-		lightRotation = glm::rotate(glm::mat4(1.0f), glm::radians(lightAngle), glm::vec3(0.0f, 1.0f, 0.0f));
 		glUniform3fv(lightDirLoc, 1, glm::value_ptr(glm::inverseTranspose(glm::mat3(view * lightRotation)) * lightDir));
 
 		//bind the shadow map
