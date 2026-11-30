@@ -63,9 +63,7 @@ gps::Camera myCamera(
 				glm::vec3(0.0f, 2.0f, 5.5f),
 				glm::vec3(0.0f, 0.0f, 0.0f),
 				glm::vec3(0.0f, 1.0f, 0.0f));
-float cameraSpeed = 0.0f;
-
-
+float camera_speed = 1.8f;
 
 // TIMP:
 float deltaTime = 0.0f;
@@ -148,6 +146,13 @@ void keyboardCallback(GLFWwindow* window, int key, int scancode, int action, int
 
 	if (key == GLFW_KEY_I && action == GLFW_PRESS)
 		wireframeMode = !wireframeMode;
+	if (key == GLFW_KEY_LEFT_SHIFT) {
+		if (action == GLFW_PRESS)
+			camera_speed = 3.6f;
+		else
+			camera_speed = 1.8f;
+	}
+
 
 	if (key >= 0 && key < 1024)
 	{
@@ -184,8 +189,6 @@ void mouseCallback(GLFWwindow* window, double xpos, double ypos) {
 
 void processMovement()
 {
-	cameraSpeed = 1.8 * deltaTime;
-
 	if (pressedKeys[GLFW_KEY_Q]) {
 		angleY -= 1.0f;		
 	}
@@ -203,29 +206,28 @@ void processMovement()
 	}
 
 	if (pressedKeys[GLFW_KEY_W]) {
-		myCamera.move(gps::MOVE_FORWARD, cameraSpeed);		
+		myCamera.move(gps::MOVE_FORWARD, camera_speed);
 	}
 
 	if (pressedKeys[GLFW_KEY_S]) {
-		myCamera.move(gps::MOVE_BACKWARD, cameraSpeed);		
+		myCamera.move(gps::MOVE_BACKWARD, camera_speed);
 	}
 
 	if (pressedKeys[GLFW_KEY_A]) {
-		myCamera.move(gps::MOVE_LEFT, cameraSpeed);		
+		myCamera.move(gps::MOVE_LEFT, camera_speed);
 	}
 
 	if (pressedKeys[GLFW_KEY_D]) {
-		myCamera.move(gps::MOVE_RIGHT, cameraSpeed);		
+		myCamera.move(gps::MOVE_RIGHT, camera_speed);
 	}
 	if (pressedKeys[GLFW_KEY_SPACE]) {
-		myCamera.move(gps::MOVE_UP, cameraSpeed);
+		myCamera.move(gps::MOVE_UP, camera_speed);
 	}
 	if (pressedKeys[GLFW_KEY_LEFT_CONTROL]) {
-		myCamera.move(gps::MOVE_DOWN, cameraSpeed);
+		myCamera.move(gps::MOVE_DOWN, camera_speed);
 	}
-	if (pressedKeys[GLFW_KEY_I]) {
 
-	}
+	myCamera.update(deltaTime);
 }
 
 bool initOpenGLWindow()
@@ -417,13 +419,6 @@ void drawObjects(gps::Shader shader, bool depthPass) {
 
 void renderScene() {
 
-	float currentFrame = glfwGetTime();
-	deltaTime = currentFrame - lastFrame;
-	lastFrame = currentFrame;
-
-
-
-
 	lightRotation = glm::rotate(glm::mat4(1.0f), glm::radians(lightAngle), glm::vec3(0.0f, 1.0f, 0.0f));
 
 	// depth maps creation pass
@@ -515,6 +510,8 @@ int main(int argc, const char * argv[]) {
 		return 1;
 	}
 
+
+
 	initOpenGLState();
 	initObjects();
 	initShaders();
@@ -524,6 +521,10 @@ int main(int argc, const char * argv[]) {
 	glCheckError();
 
 	while (!glfwWindowShouldClose(glWindow)) {
+		float currentFrame = glfwGetTime();
+		deltaTime = currentFrame - lastFrame;
+		lastFrame = currentFrame;
+
 		processMovement();
 		renderScene();		
 
