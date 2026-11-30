@@ -14,6 +14,9 @@
     #include <GL/glew.h>
 #endif
 
+#define OBJECTS_PATH "../objects/"
+#define SHADERS_PATH "../shaders/"
+
 #include <GLFW/glfw3.h>
 
 #include <glm/glm.hpp>
@@ -71,11 +74,10 @@ float lastX = glWindowWidth / 2.0f;
 float lastY = glWindowHeight / 2.0f;
 bool firstMouse = true;
 
-// Camera:
-
-
+// Keyboard:
 bool pressedKeys[1024];
 
+// Objects:
 GLfloat lightAngle;
 
 gps::Model3D nanosuit;
@@ -86,7 +88,9 @@ gps::Model3D screenQuad;
 gps::Shader myCustomShader;
 gps::Shader lightShader;
 gps::Shader screenQuadShader;
+gps::Shader depthMapShader;
 
+// Shadows:
 GLuint shadowMapFBO;
 GLuint depthMapTexture;
 
@@ -110,10 +114,27 @@ GLenum glCheckError_(const char *file, int line) {
 	return errorCode;
 }
 #define glCheckError() glCheckError_(__FILE__, __LINE__)
+void frameBufferResizeCallback(GLFWwindow* window, int width, int height) {
+
+	glViewport(0,0,width,height);
+	retina_width = width;
+	retina_height = height;
+
+	projection = glm::perspective(glm::radians(45.0f), (float)retina_width / (float)retina_height, 0.1f, 1000.0f);
+
+	myCustomShader.useShaderProgram();
+	glUniformMatrix4fv(glGetUniformLocation(myCustomShader.shaderProgram, "projection"),1, GL_FALSE, glm::value_ptr(projection));
+
+	lightShader.useShaderProgram();
+	glUniformMatrix4fv(glGetUniformLocation(lightShader.shaderProgram, "projection"), 1, GL_FALSE, glm::value_ptr(projection));
+
+
+
+}
 
 void windowResizeCallback(GLFWwindow* window, int width, int height) {
 	fprintf(stdout, "window resized to width: %d , and height: %d\n", width, height);
-	//TODO	
+	//TODO
 }
 
 void keyboardCallback(GLFWwindow* window, int key, int scancode, int action, int mode) {
@@ -231,6 +252,7 @@ bool initOpenGLWindow()
 	glfwSetCursorPosCallback(glWindow, mouseCallback);
 	glfwSetInputMode(glWindow, GLFW_CURSOR, GLFW_CURSOR_DISABLED); // asta era dezactivat
 
+	glfwSetFramebufferSizeCallback(glWindow, frameBufferResizeCallback);
 	glfwMakeContextCurrent(glWindow);
 
 	glfwSwapInterval(1);
@@ -268,19 +290,21 @@ void initOpenGLState()
 }
 
 void initObjects() {
-	nanosuit.LoadModel("../objects/nanosuit/nanosuit.obj");
-	ground.LoadModel("../objects/ground/ground.obj");
-	lightCube.LoadModel("../objects/cube/cube.obj");
-	screenQuad.LoadModel("../objects/quad/quad.obj");
+	nanosuit.LoadModel(OBJECTS_PATH "nanosuit/nanosuit.obj");
+	ground.LoadModel(OBJECTS_PATH "ground/ground.obj");
+	lightCube.LoadModel(OBJECTS_PATH "cube/cube.obj");
+	screenQuad.LoadModel(OBJECTS_PATH "quad/quad.obj");
 }
 
 void initShaders() {
-	myCustomShader.loadShader("../shaders/shaderStart.vert", "../shaders/shaderStart.frag");
+	myCustomShader.loadShader(SHADERS_PATH "shaderStart.vert", SHADERS_PATH "shaderStart.frag");
 	myCustomShader.useShaderProgram();
-	lightShader.loadShader("../shaders/lightCube.vert", "../shaders/lightCube.frag");
+	lightShader.loadShader(SHADERS_PATH "lightCube.vert", SHADERS_PATH "lightCube.frag");
 	lightShader.useShaderProgram();
-	screenQuadShader.loadShader("../shaders/screenQuad.vert", "../shaders/screenQuad.frag");
+	screenQuadShader.loadShader( SHADERS_PATH "screenQuad.vert",  SHADERS_PATH "screenQuad.frag");
 	screenQuadShader.useShaderProgram();
+	depthMapShader.loadShader(SHADERS_PATH "depthMap.vert", SHADERS_PATH "depthMap.frag");
+	depthMapShader.useShaderProgram();
 }
 
 void initUniforms() {
@@ -319,11 +343,37 @@ void initUniforms() {
 
 void initFBO() {
 	//TODO - Create the FBO, the depth texture and attach the depth texture to the FBO
+	glGenFramebuffers(1, &shadowMapFBO);
+
+	glGenTextures(1, &depthMapTexture);
+	glBindTexture(GL_TEXTURE_2D, depthMapTexture);
+	glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT, SHADOW_WIDTH, SHADOW_HEIGHT, 0,GL_DEPTH_COMPONENT, GL_FLOAT, NULL);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+
+	float borderColor[] = {1.0f, 1.0f, 1.0f, 1.0f};
+	glTexParameterfv(GL_TEXTURE_2D, GL_TEXTURE_BORDER_COLOR, borderColor);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_BORDER);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_BORDER);
+
+	// atach:
+	glBindFramebuffer(GL_FRAMEBUFFER, shadowMapFBO);
+	glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, depthMapTexture, 0);
+
+	glDrawBuffer(GL_NONE);
+	glReadBuffer(GL_NONE);
+
+	glBindFramebuffer(GL_FRAMEBUFFER, 0);
+
 }
 
 glm::mat4 computeLightSpaceTrMatrix() {
 	//TODO - Return the light-space transformation matrix
-	return glm::mat4(1.0f);
+	auto lightView = glm::lookAt(lightDir, glm::vec3(0.0f),glm::vec3(0.0f, 1.0f, 0.0f));
+	const GLfloat near_plane = 0.1f, far_plane = 6.0f;
+
+	auto lightProj = glm::ortho(-1.0f, 1.0f, -1.0f, 1.0f, near_plane, far_plane);
+	return lightProj * lightView;
 }
 
 /**
@@ -370,7 +420,15 @@ void renderScene() {
 	//TODO - Send the light-space transformation matrix to the depth map creation shader and
 	//		 render the scene in the depth map
 
-	
+
+
+	depthMapShader.useShaderProgram();
+	glUniformMatrix4fv(glGetUniformLocation(depthMapShader.shaderProgram, "lightSpaceTrMatrix"), 1, GL_FALSE, glm::value_ptr(computeLightSpaceTrMatrix()));
+	glViewport(0,0,SHADOW_WIDTH,SHADOW_HEIGHT);
+	glBindFramebuffer(GL_FRAMEBUFFER, shadowMapFBO);
+	glClear(GL_DEPTH_BUFFER_BIT);
+	drawObjects(depthMapShader, true);
+	glBindFramebuffer(GL_FRAMEBUFFER, 0);
 
 	// render depth map on screen - toggled with the M key
 
@@ -393,7 +451,6 @@ void renderScene() {
 	else {
 
 		// final scene rendering pass (with shadows)
-
 		glViewport(0, 0, retina_width, retina_height);
 
 		glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
@@ -431,6 +488,8 @@ void renderScene() {
 
 		lightCube.Draw(lightShader);
 	}
+
+
 }
 
 void cleanup() {

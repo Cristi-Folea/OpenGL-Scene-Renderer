@@ -17,14 +17,13 @@ namespace gps {
 
     //return the view matrix, using the glm::lookAt() function
     glm::mat4 Camera::getViewMatrix() {
-        //TODO
-
         return glm::lookAt(cameraPosition, cameraTarget, this->cameraUpDirection);
     }
 
     //update the camera internal parameters following a camera move event
     void Camera::move(MOVE_DIRECTION direction, float speed) {
         //TODO
+        // Nu face ca in minecraft unde daca apesi space se duce in sus, regardless de front direction
         // vai ce faaain
         auto newFrontDirection = glm::normalize(cameraTarget - cameraPosition);
         auto newRightDirection = glm::normalize(glm::cross(newFrontDirection, cameraUpDirection));
@@ -67,7 +66,6 @@ namespace gps {
     //yaw - camera rotation around the y axis
     //pitch - camera rotation around the x axis
     void Camera::rotate(float xoffset, float yoffset) {
-        //TODO
 
         yaw += xoffset;
         pitch += yoffset;

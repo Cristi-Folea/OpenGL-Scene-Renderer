@@ -3,6 +3,7 @@
 in vec3 fNormal;
 in vec4 fPosEye;
 in vec2 fTexCoords;
+in vec4 fragPosLightSpace;
 
 out vec4 fColor;
 
@@ -13,6 +14,8 @@ uniform	vec3 lightColor;
 //texture
 uniform sampler2D diffuseTexture;
 uniform sampler2D specularTexture;
+
+uniform sampler2D shadowMap;
 
 vec3 ambient;
 float ambientStrength = 0.2f;
@@ -46,17 +49,34 @@ void computeLightComponents()
 	specular = specularStrength * specCoeff * lightColor;
 }
 
+float computeShadow(){
+
+	float bias = 0.005f;
+
+	vec3 normalizedCoords = fragPosLightSpace.xyz / fragPosLightSpace.w;
+	normalizedCoords = normalizedCoords * 0.5 + 0.5;
+
+	float closestDepth = texture(shadowMap, normalizedCoords.xy).r;
+
+	float currentDepth = normalizedCoords.z;
+	if (currentDepth > 1.0f) return 0.0f;
+
+	float shadow = currentDepth - bias > closestDepth ? 1.0 : 0.0;
+	return shadow;
+}
+
 void main() 
 {
 	computeLightComponents();
-	
+	float shadow = computeShadow();
+
 	vec3 baseColor = vec3(0.9f, 0.35f, 0.0f);//orange
 	
 	ambient *= texture(diffuseTexture, fTexCoords).rgb;
 	diffuse *= texture(diffuseTexture, fTexCoords).rgb;
 	specular *= texture(specularTexture, fTexCoords).rgb;
 
-	vec3 color = min((ambient + diffuse) + specular, 1.0f);
+	vec3 color = min((ambient +(1.0f - shadow)*diffuse) + (1.0f - shadow)*specular, 1.0f);
     
     fColor = vec4(color, 1.0f);
 }

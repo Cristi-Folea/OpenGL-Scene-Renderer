@@ -1,11 +1,8 @@
 # Notite
 
-Tabel ce e de facut:
-
-| Status | Obiectiv | Notite |
-| ------ | -------- | ------ |
- | Implementare camera | X | Trebuie sa se miste, dupa facut o animatie |
-
+# Ce as vrea:
+1. Cascaded Shadow Mapping
+2. 
 
 ## Pipelineul OpenGL:
 
@@ -35,8 +32,9 @@ Calculeaza:
 
 
 # TODO:
-In Model3D, materialul este citit in currentMaterial dar
+>In Model3D, materialul este citit in currentMaterial dar
 nu este pasat nicaieri mai departe.
-
-Ca sa fie folosit *currentMaterial*, trebuie pastrat in Mesh, trimis ca
+>Ca sa fie folosit *currentMaterial*, trebuie pastrat in Mesh, trimis ca
 uniform la desenare si preluat de shader.
+
+> 
