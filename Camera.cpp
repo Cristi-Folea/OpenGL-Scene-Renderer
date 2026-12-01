@@ -65,7 +65,8 @@ namespace gps {
 
         glm::vec3 front = glm::normalize(cameraTarget - cameraPosition);
         glm::vec3 right = glm::normalize(glm::cross(front, cameraUpDirection));
-        glm::vec3 up    = glm::normalize(glm::cross(right, front));
+        // glm::vec3 up    = glm::normalize(glm::cross(right, front));
+        glm::vec3 up = glm::vec3(0.0f, 1.0f, 0.0f);
 
         switch (direction) {
             case MOVE_FORWARD:  movementInput +=  front; break;
