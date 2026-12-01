@@ -1,21 +1,28 @@
 # Notite
 
-# Ce as vrea:
-1. Cascaded Shadow Mapping
-2. 
+#### Links:
+- [learnOpenGL](https://learnopengl.com/Getting-started/Hello-Window)
+- [FreeType Font Library](https://freetype.org/index.html)
+- [Cubemaps](https://learnopengl.com/Advanced-OpenGL/Cubemaps)
+
+## Ce as vrea:
+1. Cascaded Shadow Mapping cu cele 4 zone randate cu tente de culoare diferite
+2. Ceata fog
+3. Zoom cu rotita (DONE)
+4. Sprites
+5. Bloom
+6. Cubemaps
+
+### Implementat:
+- Blinn Phong
+- Camera
+
+
 
 ## Pipelineul OpenGL:
 
 ![img.png](img.png)
 > ***Trebuie*** implementat <span style="color:red"> Vertex Shader</span> si <span style="color:red"> Fragment Shader</span>.
-
-
-
-## Models 3D:
-```c++
-gps::Model3D model3d
-```
-Este modelul 3D importat.
 
 ## Mesh :
 Este structura fiica in spatiul 3D a unui  obiect.
@@ -31,10 +38,10 @@ Calculeaza:
   - Fara a modifica permanent Mesh-ul.
 
 
-# TODO:
+## Poate utile:
 >In Model3D, materialul este citit in currentMaterial dar
 nu este pasat nicaieri mai departe.
 >Ca sa fie folosit *currentMaterial*, trebuie pastrat in Mesh, trimis ca
 uniform la desenare si preluat de shader.
 
-> 
+ 

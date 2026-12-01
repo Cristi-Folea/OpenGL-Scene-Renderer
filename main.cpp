@@ -64,6 +64,7 @@ gps::Camera myCamera(
 				glm::vec3(0.0f, 0.0f, 0.0f),
 				glm::vec3(0.0f, 1.0f, 0.0f));
 float camera_speed = 1.8f;
+float fov = 45.0f;
 
 // TIMP:
 float deltaTime = 0.0f;
@@ -116,13 +117,14 @@ GLenum glCheckError_(const char *file, int line) {
 	return errorCode;
 }
 #define glCheckError() glCheckError_(__FILE__, __LINE__)
+
 void frameBufferResizeCallback(GLFWwindow* window, int width, int height) {
 
 	glViewport(0,0,width,height);
 	retina_width = width;
 	retina_height = height;
 
-	projection = glm::perspective(glm::radians(45.0f), (float)retina_width / (float)retina_height, 0.1f, 1000.0f);
+	projection = glm::perspective(glm::radians(fov), (float)retina_width / (float)retina_height, 0.1f, 1000.0f);
 
 	myCustomShader.useShaderProgram();
 	glUniformMatrix4fv(glGetUniformLocation(myCustomShader.shaderProgram, "projection"),1, GL_FALSE, glm::value_ptr(projection));
@@ -184,6 +186,27 @@ void mouseCallback(GLFWwindow* window, double xpos, double ypos) {
 	yoffset *= sensitivity;
 
 	myCamera.rotate(xoffset,yoffset);
+
+}
+
+void scrollBack(GLFWwindow* window, double xoffset, double yoffset) {
+	fov -= (float)yoffset;
+	if (fov < 1.0f)
+		fov = 1.0f;
+	if (fov > 90.0f)
+		fov = 90.0f;
+
+	projection= glm::perspective(glm::radians(fov), (float)retina_width / (float)retina_height, 0.1f, 1000.0f);
+
+	// Custom Shader
+	myCustomShader.useShaderProgram();
+	projectionLoc = glGetUniformLocation(myCustomShader.shaderProgram, "projection");
+	glUniformMatrix4fv(projectionLoc, 1, GL_FALSE, glm::value_ptr(projection));
+
+	lightShader.useShaderProgram();
+	glUniformMatrix4fv(glGetUniformLocation(lightShader.shaderProgram, "projection"), 1, GL_FALSE, glm::value_ptr(projection));
+
+
 
 }
 
@@ -263,6 +286,7 @@ bool initOpenGLWindow()
 	glfwSetKeyCallback(glWindow, keyboardCallback);
 	glfwSetCursorPosCallback(glWindow, mouseCallback);
 	glfwSetInputMode(glWindow, GLFW_CURSOR, GLFW_CURSOR_DISABLED); // asta era dezactivat
+	glfwSetScrollCallback(glWindow, scrollBack);
 
 	glfwSetFramebufferSizeCallback(glWindow, frameBufferResizeCallback);
 	glfwMakeContextCurrent(glWindow);
@@ -334,7 +358,7 @@ void initUniforms() {
 	normalMatrixLoc = glGetUniformLocation(myCustomShader.shaderProgram, "normalMatrix");
 	glUniformMatrix3fv(normalMatrixLoc, 1, GL_FALSE, glm::value_ptr(normalMatrix));
 	
-	projection = glm::perspective(glm::radians(45.0f), (float)retina_width / (float)retina_height, 0.1f, 1000.0f);
+	projection = glm::perspective(glm::radians(fov), (float)retina_width / (float)retina_height, 0.1f, 1000.0f);
 	projectionLoc = glGetUniformLocation(myCustomShader.shaderProgram, "projection");
 	glUniformMatrix4fv(projectionLoc, 1, GL_FALSE, glm::value_ptr(projection));
 

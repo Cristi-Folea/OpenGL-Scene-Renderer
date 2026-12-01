@@ -24,6 +24,9 @@ vec3 specular;
 float specularStrength = 0.5f;
 float shininess = 32.0f;
 
+
+// Blinn - Phong
+
 void computeLightComponents()
 {		
 	vec3 cameraPosEye = vec3(0.0f);//in eye coordinates, the viewer is situated at the origin
@@ -44,8 +47,8 @@ void computeLightComponents()
 	diffuse = max(dot(normalEye, lightDirN), 0.0f) * lightColor;
 	
 	//compute specular light
-	vec3 reflection = reflect(-lightDirN, normalEye);
-	float specCoeff = pow(max(dot(viewDirN, reflection), 0.0f), shininess);
+	vec3 halfVector = normalize(lightDirN + viewDirN);
+	float specCoeff = pow(max(dot(normalEye, halfVector), 0.0f), shininess);
 	specular = specularStrength * specCoeff * lightColor;
 }
 
