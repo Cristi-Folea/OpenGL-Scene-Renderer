@@ -28,7 +28,12 @@
 #include "Model3D.hpp"
 #include "Camera.hpp"
 
+#include <cmath>
+#include <cstddef>
 #include <iostream>
+#include <random>
+#include <stdexcept>
+#include <vector>
 
 // WINDOW:
 int glWindowWidth = 800;
@@ -91,6 +96,23 @@ gps::Shader myCustomShader;
 gps::Shader lightShader;
 gps::Shader screenQuadShader;
 gps::Shader depthMapShader;
+gps::Shader grassShader;
+
+struct GrassVertex {
+	glm::vec3 position;
+	glm::vec2 texCoords;
+};
+
+struct GrassInstance {
+	glm::vec4 positionAndSeed;
+	glm::vec2 rotationAndScale;
+};
+
+GLuint grassVAO = 0;
+GLuint grassVertexBuffer = 0;
+GLuint grassInstanceBuffer = 0;
+GLuint grassTexture = 0;
+GLsizei grassInstanceCount = 0;
 
 // SHADOWS:
 GLuint shadowMapFBO;
@@ -341,6 +363,140 @@ void initShaders() {
 	screenQuadShader.useShaderProgram();
 	depthMapShader.loadShader(SHADERS_PATH "depthMap.vert", SHADERS_PATH "depthMap.frag");
 	depthMapShader.useShaderProgram();
+	grassShader.loadShader(SHADERS_PATH "grass.vert", SHADERS_PATH "grass.frag");
+}
+
+glm::mat4 computeLightSpaceTrMatrix();
+
+void initGrass() {
+	constexpr float pi = 3.14159265359f;
+	constexpr int tuftCount = 1000;
+	constexpr float floorExtent = 8.2f;
+
+	const GrassVertex cardVertices[] = {
+		{{-0.5f, 0.0f, 0.0f}, {0.0f, 1.0f}},
+		{{ 0.5f, 0.0f, 0.0f}, {1.0f, 1.0f}},
+		{{ 0.5f, 1.0f, 0.0f}, {1.0f, 0.0f}},
+		{{-0.5f, 0.0f, 0.0f}, {0.0f, 1.0f}},
+		{{ 0.5f, 1.0f, 0.0f}, {1.0f, 0.0f}},
+		{{-0.5f, 1.0f, 0.0f}, {0.0f, 0.0f}},
+
+		{{-0.5f, 0.0f, pi / 3.0f}, {0.0f, 1.0f}},
+		{{ 0.5f, 0.0f, pi / 3.0f}, {1.0f, 1.0f}},
+		{{ 0.5f, 1.0f, pi / 3.0f}, {1.0f, 0.0f}},
+		{{-0.5f, 0.0f, pi / 3.0f}, {0.0f, 1.0f}},
+		{{ 0.5f, 1.0f, pi / 3.0f}, {1.0f, 0.0f}},
+		{{-0.5f, 1.0f, pi / 3.0f}, {0.0f, 0.0f}},
+
+		{{-0.5f, 0.0f, 2.0f * pi / 3.0f}, {0.0f, 1.0f}},
+		{{ 0.5f, 0.0f, 2.0f * pi / 3.0f}, {1.0f, 1.0f}},
+		{{ 0.5f, 1.0f, 2.0f * pi / 3.0f}, {1.0f, 0.0f}},
+		{{-0.5f, 0.0f, 2.0f * pi / 3.0f}, {0.0f, 1.0f}},
+		{{ 0.5f, 1.0f, 2.0f * pi / 3.0f}, {1.0f, 0.0f}},
+		{{-0.5f, 1.0f, 2.0f * pi / 3.0f}, {0.0f, 0.0f}}
+	};
+
+	int imageWidth = 0;
+	int imageHeight = 0;
+	int channels = 0;
+	unsigned char* image = stbi_load(
+		OBJECTS_PATH "grass/grass_clump.png",
+		&imageWidth, &imageHeight, &channels, 4);
+	if (!image) {
+		throw std::runtime_error("Could not load grass texture: " OBJECTS_PATH "grass/grass_clump.png");
+	}
+
+	glGenTextures(1, &grassTexture);
+	glBindTexture(GL_TEXTURE_2D, grassTexture);
+	glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, imageWidth, imageHeight, 0,
+		GL_RGBA, GL_UNSIGNED_BYTE, image);
+	glGenerateMipmap(GL_TEXTURE_2D);
+	stbi_image_free(image);
+
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+	glBindTexture(GL_TEXTURE_2D, 0);
+
+	std::mt19937 random(23);
+	std::uniform_real_distribution<float> position(-floorExtent, floorExtent);
+	std::uniform_real_distribution<float> unit(0.0f, 1.0f);
+	std::uniform_real_distribution<float> angle(0.0f, 2.0f * pi);
+	std::uniform_real_distribution<float> scale(0.75f, 1.25f);
+
+	std::vector<GrassInstance> instances;
+	instances.reserve(tuftCount);
+	for (int i = 0; i < tuftCount; ++i) {
+		instances.push_back({
+			glm::vec4(position(random), 0.03f, position(random), unit(random)),
+			glm::vec2(angle(random), scale(random))
+		});
+	}
+	grassInstanceCount = static_cast<GLsizei>(instances.size());
+
+	glGenVertexArrays(1, &grassVAO);
+	glBindVertexArray(grassVAO);
+
+	glGenBuffers(1, &grassVertexBuffer);
+	glBindBuffer(GL_ARRAY_BUFFER, grassVertexBuffer);
+	glBufferData(GL_ARRAY_BUFFER, sizeof(cardVertices), cardVertices, GL_STATIC_DRAW);
+	glEnableVertexAttribArray(0);
+	glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(GrassVertex),
+		reinterpret_cast<void*>(offsetof(GrassVertex, position)));
+	glEnableVertexAttribArray(1);
+	glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(GrassVertex),
+		reinterpret_cast<void*>(offsetof(GrassVertex, texCoords)));
+
+	glGenBuffers(1, &grassInstanceBuffer);
+	glBindBuffer(GL_ARRAY_BUFFER, grassInstanceBuffer);
+	glBufferData(GL_ARRAY_BUFFER, instances.size() * sizeof(GrassInstance),
+		instances.data(), GL_STATIC_DRAW);
+	glEnableVertexAttribArray(2);
+	glVertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, sizeof(GrassInstance),
+		reinterpret_cast<void*>(offsetof(GrassInstance, positionAndSeed)));
+	glVertexAttribDivisor(2, 1);
+	glEnableVertexAttribArray(3);
+	glVertexAttribPointer(3, 2, GL_FLOAT, GL_FALSE, sizeof(GrassInstance),
+		reinterpret_cast<void*>(offsetof(GrassInstance, rotationAndScale)));
+	glVertexAttribDivisor(3, 1);
+
+	glBindVertexArray(0);
+}
+
+void drawGrass(bool shadowPass) {
+	grassShader.useShaderProgram();
+
+	const glm::mat4 groundModel =
+		glm::scale(glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, -1.0f, 0.0f)),
+			glm::vec3(0.5f));
+	const glm::mat4 grassView = shadowPass ? glm::mat4(1.0f) : view;
+	const glm::mat4 grassProjection = shadowPass ? computeLightSpaceTrMatrix() : projection;
+
+	glUniformMatrix4fv(glGetUniformLocation(grassShader.shaderProgram, "model"),
+		1, GL_FALSE, glm::value_ptr(groundModel));
+	glUniformMatrix4fv(glGetUniformLocation(grassShader.shaderProgram, "view"),
+		1, GL_FALSE, glm::value_ptr(grassView));
+	glUniformMatrix4fv(glGetUniformLocation(grassShader.shaderProgram, "projection"),
+		1, GL_FALSE, glm::value_ptr(grassProjection));
+	glUniform1f(glGetUniformLocation(grassShader.shaderProgram, "time"),
+		static_cast<float>(glfwGetTime()));
+	glUniform1f(glGetUniformLocation(grassShader.shaderProgram, "bladeWidth"), 3.0f);
+	glUniform1f(glGetUniformLocation(grassShader.shaderProgram, "bladeHeight"), 0.6f);
+	glUniform3f(glGetUniformLocation(grassShader.shaderProgram, "windDirection"),
+		1.0f, 0.0f, 0.35f);
+	glUniform3f(glGetUniformLocation(grassShader.shaderProgram, "lightDir"),
+		0.5f, 1.0f, 0.3f);
+
+	glActiveTexture(GL_TEXTURE0);
+	glBindTexture(GL_TEXTURE_2D, grassTexture);
+	glUniform1i(glGetUniformLocation(grassShader.shaderProgram, "grassTexture"), 0);
+
+	glDisable(GL_CULL_FACE);
+	glBindVertexArray(grassVAO);
+	glDrawArraysInstanced(GL_TRIANGLES, 0, 18, grassInstanceCount);
+	glBindVertexArray(0);
+	glEnable(GL_CULL_FACE);
 }
 
 void initUniforms() {
@@ -452,6 +608,7 @@ void renderScene() {
 	glBindFramebuffer(GL_FRAMEBUFFER, shadowMapFBO);
 	glClear(GL_DEPTH_BUFFER_BIT);
 	drawObjects(depthMapShader, true);
+	drawGrass(true);
 	glBindFramebuffer(GL_FRAMEBUFFER, 0);
 
 	// render depth map on screen - toggled with the M key
@@ -500,6 +657,7 @@ void renderScene() {
 			glm::value_ptr(computeLightSpaceTrMatrix()));
 
 		drawObjects(myCustomShader, false);
+		drawGrass(false);
 
 		//draw a white cube around the light
 
@@ -519,6 +677,10 @@ void renderScene() {
 }
 
 void cleanup() {
+	glDeleteTextures(1, &grassTexture);
+	glDeleteBuffers(1, &grassVertexBuffer);
+	glDeleteBuffers(1, &grassInstanceBuffer);
+	glDeleteVertexArrays(1, &grassVAO);
 	glDeleteTextures(1,& depthMapTexture);
 	glBindFramebuffer(GL_FRAMEBUFFER, 0);
 	glDeleteFramebuffers(1, &shadowMapFBO);
@@ -539,6 +701,7 @@ int main(int argc, const char * argv[]) {
 	initOpenGLState();
 	initObjects();
 	initShaders();
+	initGrass();
 	initUniforms();
 	initFBO();
 
