@@ -63,7 +63,8 @@ gps::Camera myCamera(
 				glm::vec3(0.0f, 2.0f, 5.5f),
 				glm::vec3(0.0f, 0.0f, 0.0f),
 				glm::vec3(0.0f, 1.0f, 0.0f));
-float camera_speed = 1.8f;
+#define INITIAL_CAMERA_SPEED 100.0f
+float camera_speed = INITIAL_CAMERA_SPEED;
 float fov = 45.0f;
 
 // TIMP:
@@ -86,11 +87,15 @@ gps::Model3D nanosuit;
 gps::Model3D ground;
 gps::Model3D lightCube;
 gps::Model3D screenQuad;
+//gps::Model3D sphere;
+gps::Model3D teren;
+gps::Model3D oras;
 
 gps::Shader myCustomShader;
 gps::Shader lightShader;
 gps::Shader screenQuadShader;
 gps::Shader depthMapShader;
+gps::Shader grassShader;
 
 // SHADOWS:
 GLuint shadowMapFBO;
@@ -150,11 +155,10 @@ void keyboardCallback(GLFWwindow* window, int key, int scancode, int action, int
 		wireframeMode = !wireframeMode;
 	if (key == GLFW_KEY_LEFT_SHIFT) {
 		if (action == GLFW_PRESS)
-			camera_speed = 3.6f;
+			camera_speed = 2 * INITIAL_CAMERA_SPEED;
 		else
-			camera_speed = 1.8f;
+			camera_speed = INITIAL_CAMERA_SPEED;
 	}
-
 
 	if (key >= 0 && key < 1024)
 	{
@@ -330,6 +334,9 @@ void initObjects() {
 	ground.LoadModel(OBJECTS_PATH "ground/ground.obj");
 	lightCube.LoadModel(OBJECTS_PATH "cube/cube.obj");
 	screenQuad.LoadModel(OBJECTS_PATH "quad/quad.obj");
+	//sphere.LoadModel(OBJECTS_PATH "sphere/sphere.obj");
+	teren.LoadModel(OBJECTS_PATH "teren/teren.obj");
+	oras.LoadModel(OBJECTS_PATH "oras/oras.obj");
 }
 
 void initShaders() {
@@ -341,6 +348,8 @@ void initShaders() {
 	screenQuadShader.useShaderProgram();
 	depthMapShader.loadShader(SHADERS_PATH "depthMap.vert", SHADERS_PATH "depthMap.frag");
 	depthMapShader.useShaderProgram();
+	grassShader.loadShader(SHADERS_PATH "grass.vert", SHADERS_PATH "grass.frag");
+	grassShader.useShaderProgram();
 }
 
 void initUniforms() {
@@ -378,7 +387,6 @@ void initUniforms() {
 }
 
 void initFBO() {
-	//TODO - Create the FBO, the depth texture and attach the depth texture to the FBO
 	glGenFramebuffers(1, &shadowMapFBO);
 
 	glGenTextures(1, &depthMapTexture);
@@ -427,6 +435,7 @@ void drawObjects(gps::Shader shader, bool depthPass) {
 	}
 
 	nanosuit.Draw(shader);
+	oras.Draw(shader);
 
 	model = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, -1.0f, 0.0f));
 	model = glm::scale(model, glm::vec3(0.5f));
@@ -438,7 +447,30 @@ void drawObjects(gps::Shader shader, bool depthPass) {
 		glUniformMatrix3fv(normalMatrixLoc, 1, GL_FALSE, glm::value_ptr(normalMatrix));
 	}
 
-	ground.Draw(shader);	
+	ground.Draw(shader);
+
+	grassShader.useShaderProgram();
+
+	glUniformMatrix4fv(glGetUniformLocation(grassShader.shaderProgram, "model"), 1, GL_FALSE, glm::value_ptr(model));
+	glUniformMatrix4fv(glGetUniformLocation(grassShader.shaderProgram, "view"), 1, GL_FALSE, glm::value_ptr(view));
+	glUniformMatrix4fv(glGetUniformLocation(grassShader.shaderProgram, "projection"), 1, GL_FALSE, glm::value_ptr(projection));
+
+	glUniform3f(glGetUniformLocation(grassShader.shaderProgram, "lightDir"), 0.5f, 1.0f, 0.3f);
+	glUniform1f(glGetUniformLocation(grassShader.shaderProgram, "grassHeight"), 1.0f);
+	glUniform1f(glGetUniformLocation(grassShader.shaderProgram, "density"), 65.0f);
+	glUniform1f(glGetUniformLocation(grassShader.shaderProgram, "time"), (float)glfwGetTime());
+
+	int totalLayers = 20;
+	glUniform1f(glGetUniformLocation(grassShader.shaderProgram, "totalLayers"), (float)totalLayers);
+
+	// Disable face culling so blades remain visible from side angles
+	glDisable(GL_CULL_FACE);
+	for (int i = 0; i < totalLayers; ++i) {
+		glUniform1f(glGetUniformLocation(grassShader.shaderProgram, "layerIndex"), (float)i);
+		teren.Draw(grassShader);
+	}
+	glEnable(GL_CULL_FACE);
+
 }
 
 void renderScene() {

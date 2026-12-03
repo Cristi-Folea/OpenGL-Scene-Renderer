@@ -1,5 +1,7 @@
 #version 410 core
 
+
+
 in vec3 fNormal;
 in vec4 fPosEye;
 in vec2 fTexCoords;
@@ -74,10 +76,12 @@ void main()
 	float shadow = computeShadow();
 
 	vec3 baseColor = vec3(0.9f, 0.35f, 0.0f);//orange
+	vec4 texel = texture(diffuseTexture, fTexCoords);
+	if(texel.a < 0.5) discard;
 	
-	ambient *= texture(diffuseTexture, fTexCoords).rgb;
-	diffuse *= texture(diffuseTexture, fTexCoords).rgb;
-	specular *= texture(specularTexture, fTexCoords).rgb;
+	ambient *= texel.rgb;
+	diffuse *= texel.rgb;
+	specular *= texel.rgb;
 
 	vec3 color = min((ambient +(1.0f - shadow)*diffuse) + (1.0f - shadow)*specular, 1.0f);
     

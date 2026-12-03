@@ -26,4 +26,5 @@ void main()
 	gl_Position = projection * view * model * vec4(vPosition, 1.0f);
 
 	fragPosLightSpace = lightSpaceTrMatrix * model * vec4(vPosition, 1.0f);
+	fTexCoords = vTexCoords;
 }
