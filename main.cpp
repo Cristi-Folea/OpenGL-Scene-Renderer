@@ -59,7 +59,17 @@ struct DirectionalLight {
 	glm::vec3 color;
 };
 
+struct ModelBounds {
+	glm::vec3 minimum;
+	glm::vec3 maximum;
+	bool valid;
+};
+
 std::vector<DirectionalLight> directionalLights;
+ModelBounds nanosuitBounds;
+ModelBounds groundBounds;
+ModelBounds terrainBounds;
+ModelBounds cityBounds;
 
 float angleY = 1.5f;
 
@@ -112,6 +122,7 @@ const unsigned int SHADOW_HEIGHT = 1024;
 const int CASCADE_COUNT = 4;
 const int MAX_DIRECTIONAL_LIGHTS = 4;
 const float SHADOW_FAR_PLANE = 1000.0f;
+const float CASCADE_BLEND_FRACTION = 0.1f;
 bool showDepthMap;
 bool showCascadeColors = false;
 
@@ -351,6 +362,11 @@ void initObjects() {
 	//sphere.LoadModel(OBJECTS_PATH "sphere/sphere.obj");
 	teren.LoadModel(OBJECTS_PATH "teren/teren.obj");
 	oras.LoadModel(OBJECTS_PATH "oras/oras.obj");
+
+	nanosuitBounds.valid = nanosuit.getBoundingBox(nanosuitBounds.minimum, nanosuitBounds.maximum);
+	groundBounds.valid = ground.getBoundingBox(groundBounds.minimum, groundBounds.maximum);
+	terrainBounds.valid = teren.getBoundingBox(terrainBounds.minimum, terrainBounds.maximum);
+	cityBounds.valid = oras.getBoundingBox(cityBounds.minimum, cityBounds.maximum);
 }
 
 void initShaders() {
@@ -445,7 +461,67 @@ std::array<float, CASCADE_COUNT> computeCascadeSplits() {
 	return splits;
 }
 
-glm::mat4 computeLightSpaceTrMatrix(const DirectionalLight& light, float cascadeNear, float cascadeFar) {
+void includeModelBounds(
+	const ModelBounds& bounds,
+	const glm::mat4& modelMatrix,
+	glm::vec3& minimum,
+	glm::vec3& maximum) {
+	if (!bounds.valid)
+		return;
+
+	for (int x = 0; x < 2; x++) {
+		for (int y = 0; y < 2; y++) {
+			for (int z = 0; z < 2; z++) {
+				glm::vec3 corner(
+					x == 0 ? bounds.minimum.x : bounds.maximum.x,
+					y == 0 ? bounds.minimum.y : bounds.maximum.y,
+					z == 0 ? bounds.minimum.z : bounds.maximum.z);
+				glm::vec3 worldCorner = glm::vec3(modelMatrix * glm::vec4(corner, 1.0f));
+				minimum = glm::min(minimum, worldCorner);
+				maximum = glm::max(maximum, worldCorner);
+			}
+		}
+	}
+}
+
+void computeSceneBounds(glm::vec3& minimum, glm::vec3& maximum) {
+	minimum = glm::vec3(std::numeric_limits<float>::max());
+	maximum = glm::vec3(std::numeric_limits<float>::lowest());
+
+	glm::mat4 rotatingModel = glm::rotate(
+		glm::mat4(1.0f),
+		glm::radians(angleY),
+		glm::vec3(0.0f, 1.0f, 0.0f));
+	glm::mat4 groundModel = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, -1.0f, 0.0f));
+	groundModel = glm::scale(groundModel, glm::vec3(0.5f));
+
+	includeModelBounds(nanosuitBounds, rotatingModel, minimum, maximum);
+	includeModelBounds(cityBounds, rotatingModel, minimum, maximum);
+	includeModelBounds(groundBounds, groundModel, minimum, maximum);
+	includeModelBounds(terrainBounds, groundModel, minimum, maximum);
+}
+
+std::array<float, CASCADE_COUNT> computeCascadeBlendWidths(
+	const std::array<float, CASCADE_COUNT>& splits) {
+	const float cameraNearPlane = 0.1f;
+	std::array<float, CASCADE_COUNT> blendWidths = {};
+
+	for (int cascade = 0; cascade < CASCADE_COUNT - 1; cascade++) {
+		float previousSplit = cascade == 0 ? cameraNearPlane : splits[cascade - 1];
+		float currentWidth = splits[cascade] - previousSplit;
+		float nextWidth = splits[cascade + 1] - splits[cascade];
+		blendWidths[cascade] = glm::min(currentWidth, nextWidth) * CASCADE_BLEND_FRACTION;
+	}
+
+	return blendWidths;
+}
+
+glm::mat4 computeLightSpaceTrMatrix(
+	const DirectionalLight& light,
+	float cascadeNear,
+	float cascadeFar,
+	const glm::vec3& sceneMinimum,
+	const glm::vec3& sceneMaximum) {
 	glm::mat4 inverseView = glm::inverse(view);
 	glm::vec3 cameraPosition = glm::vec3(inverseView[3]);
 	glm::vec3 cameraRight = glm::normalize(glm::vec3(inverseView[0]));
@@ -485,7 +561,22 @@ glm::mat4 computeLightSpaceTrMatrix(const DirectionalLight& light, float cascade
 	if (std::abs(glm::dot(lightDirection, lightUp)) > 0.99f)
 		lightUp = glm::vec3(1.0f, 0.0f, 0.0f);
 
-	glm::mat4 lightView = glm::lookAt(center + lightDirection * (radius + 50.0f), center, lightUp);
+	float lightDistance = radius + 50.0f;
+	for (int x = 0; x < 2; x++) {
+		for (int y = 0; y < 2; y++) {
+			for (int z = 0; z < 2; z++) {
+				glm::vec3 sceneCorner(
+					x == 0 ? sceneMinimum.x : sceneMaximum.x,
+					y == 0 ? sceneMinimum.y : sceneMaximum.y,
+					z == 0 ? sceneMinimum.z : sceneMaximum.z);
+				lightDistance = glm::max(
+					lightDistance,
+					glm::dot(sceneCorner - center, lightDirection) + 50.0f);
+			}
+		}
+	}
+
+	glm::mat4 lightView = glm::lookAt(center + lightDirection * lightDistance, center, lightUp);
 	glm::vec3 minimum(std::numeric_limits<float>::max());
 	glm::vec3 maximum(std::numeric_limits<float>::lowest());
 
@@ -493,6 +584,20 @@ glm::mat4 computeLightSpaceTrMatrix(const DirectionalLight& light, float cascade
 		glm::vec3 cornerInLightSpace = glm::vec3(lightView * glm::vec4(frustumCorners[index], 1.0f));
 		minimum = glm::min(minimum, cornerInLightSpace);
 		maximum = glm::max(maximum, cornerInLightSpace);
+	}
+
+	for (int x = 0; x < 2; x++) {
+		for (int y = 0; y < 2; y++) {
+			for (int z = 0; z < 2; z++) {
+				glm::vec3 sceneCorner(
+					x == 0 ? sceneMinimum.x : sceneMaximum.x,
+					y == 0 ? sceneMinimum.y : sceneMaximum.y,
+					z == 0 ? sceneMinimum.z : sceneMaximum.z);
+				glm::vec3 cornerInLightSpace = glm::vec3(lightView * glm::vec4(sceneCorner, 1.0f));
+				minimum.z = glm::min(minimum.z, cornerInLightSpace.z);
+				maximum.z = glm::max(maximum.z, cornerInLightSpace.z);
+			}
+		}
 	}
 
 	const float depthPadding = 50.0f;
@@ -545,17 +650,26 @@ void renderScene() {
 	lightRotation = glm::rotate(glm::mat4(1.0f), glm::radians(lightAngle), glm::vec3(0.0f, 1.0f, 0.0f));
 	view = myCamera.getViewMatrix();
 	std::array<float, CASCADE_COUNT> cascadeSplits = computeCascadeSplits();
+	std::array<float, CASCADE_COUNT> cascadeBlendWidths = computeCascadeBlendWidths(cascadeSplits);
+	glm::vec3 sceneMinimum;
+	glm::vec3 sceneMaximum;
+	computeSceneBounds(sceneMinimum, sceneMaximum);
 	std::array<glm::mat4, MAX_DIRECTIONAL_LIGHTS * CASCADE_COUNT> lightSpaceMatrices;
 
 	for (int lightIndex = 0; lightIndex < (int)directionalLights.size(); lightIndex++) {
-		float cascadeNear = 0.1f;
 		for (int cascade = 0; cascade < CASCADE_COUNT; cascade++) {
 			int matrixIndex = lightIndex * CASCADE_COUNT + cascade;
+			float cascadeNear = cascade == 0
+				? 0.1f
+				: cascadeSplits[cascade - 1] - cascadeBlendWidths[cascade - 1];
+			float cascadeFar = cascadeSplits[cascade] +
+				(cascade < CASCADE_COUNT - 1 ? cascadeBlendWidths[cascade] : 0.0f);
 			lightSpaceMatrices[matrixIndex] = computeLightSpaceTrMatrix(
 				directionalLights[lightIndex],
 				cascadeNear,
-				cascadeSplits[cascade]);
-			cascadeNear = cascadeSplits[cascade];
+				cascadeFar,
+				sceneMinimum,
+				sceneMaximum);
 		}
 	}
 
@@ -563,6 +677,7 @@ void renderScene() {
 	depthMapShader.useShaderProgram();
 	glViewport(0,0,SHADOW_WIDTH,SHADOW_HEIGHT);
 	glBindFramebuffer(GL_FRAMEBUFFER, shadowMapFBO);
+	glDisable(GL_CULL_FACE);
 	for (int lightIndex = 0; lightIndex < (int)directionalLights.size(); lightIndex++) {
 		for (int cascade = 0; cascade < CASCADE_COUNT; cascade++) {
 			int layer = lightIndex * CASCADE_COUNT + cascade;
@@ -577,6 +692,7 @@ void renderScene() {
 			drawObjects(depthMapShader, true);
 		}
 	}
+	glEnable(GL_CULL_FACE);
 	glBindFramebuffer(GL_FRAMEBUFFER, 0);
 
 	// render depth map on screen - toggled with the M key
@@ -622,6 +738,10 @@ void renderScene() {
 			glGetUniformLocation(myCustomShader.shaderProgram, "cascadePlaneDistances[0]"),
 			CASCADE_COUNT,
 			cascadeSplits.data());
+		glUniform1fv(
+			glGetUniformLocation(myCustomShader.shaderProgram, "cascadeBlendWidths[0]"),
+			CASCADE_COUNT,
+			cascadeBlendWidths.data());
 
 		for (int lightIndex = 0; lightIndex < (int)directionalLights.size(); lightIndex++) {
 			std::string lightDirectionName = "lightDirs[" + std::to_string(lightIndex) + "]";

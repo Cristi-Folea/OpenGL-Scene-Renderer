@@ -16,6 +16,7 @@ uniform vec3 lightDirs[MAX_DIRECTIONAL_LIGHTS];
 uniform vec3 lightColors[MAX_DIRECTIONAL_LIGHTS];
 uniform mat4 lightSpaceTrMatrices[MAX_DIRECTIONAL_LIGHTS * CASCADE_COUNT];
 uniform float cascadePlaneDistances[CASCADE_COUNT];
+uniform float cascadeBlendWidths[CASCADE_COUNT];
 uniform int directionalLightCount;
 uniform int showCascadeColors;
 
@@ -86,6 +87,45 @@ float computeShadow(int lightIndex, int cascadeIndex)
 	return shadow;
 }
 
+float computeBlendedShadow(int lightIndex, int cascadeIndex, float viewDepth)
+{
+	if (cascadeIndex < 0)
+		return 0.0f;
+
+	float shadow = computeShadow(lightIndex, cascadeIndex);
+
+	if (cascadeIndex < CASCADE_COUNT - 1) {
+		float splitDistance = cascadePlaneDistances[cascadeIndex];
+		float blendWidth = cascadeBlendWidths[cascadeIndex];
+		float blendStart = splitDistance - blendWidth;
+		if (viewDepth >= blendStart) {
+			float nextShadow = computeShadow(lightIndex, cascadeIndex + 1);
+			float blendAmount = smoothstep(
+				blendStart,
+				splitDistance + blendWidth,
+				viewDepth);
+			shadow = mix(shadow, nextShadow, blendAmount);
+		}
+	}
+
+	if (cascadeIndex > 0) {
+		int previousCascade = cascadeIndex - 1;
+		float splitDistance = cascadePlaneDistances[previousCascade];
+		float blendWidth = cascadeBlendWidths[previousCascade];
+		float blendEnd = splitDistance + blendWidth;
+		if (viewDepth <= blendEnd) {
+			float previousShadow = computeShadow(lightIndex, previousCascade);
+			float blendAmount = smoothstep(
+				splitDistance - blendWidth,
+				blendEnd,
+				viewDepth);
+			shadow = mix(previousShadow, shadow, blendAmount);
+		}
+	}
+
+	return shadow;
+}
+
 void main() 
 {
 	vec4 texel = texture(diffuseTexture, fTexCoords);
@@ -100,7 +140,7 @@ void main()
 		vec3 diffuse;
 		vec3 specular;
 		computeLightComponents(lightDirs[lightIndex], lightColors[lightIndex], ambient, diffuse, specular);
-		float shadow = computeShadow(lightIndex, cascadeIndex);
+		float shadow = computeBlendedShadow(lightIndex, cascadeIndex, viewDepth);
 
 		ambient *= texel.rgb;
 		diffuse *= texel.rgb;
