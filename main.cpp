@@ -29,6 +29,11 @@
 #include "Camera.hpp"
 
 #include <iostream>
+#include <array>
+#include <cmath>
+#include <limits>
+#include <string>
+#include <vector>
 
 // WINDOW:
 int glWindowWidth = 800;
@@ -48,10 +53,13 @@ glm::mat3 normalMatrix;
 GLuint normalMatrixLoc;
 
 glm::mat4 lightRotation;
-glm::vec3 lightDir;
-GLuint lightDirLoc;
-glm::vec3 lightColor;
-GLuint lightColorLoc;
+
+struct DirectionalLight {
+	glm::vec3 direction;
+	glm::vec3 color;
+};
+
+std::vector<DirectionalLight> directionalLights;
 
 float angleY = 1.5f;
 
@@ -99,9 +107,13 @@ gps::Shader depthMapShader;
 // SHADOWS:
 GLuint shadowMapFBO;
 GLuint depthMapTexture;
-const unsigned int SHADOW_WIDTH = 2048;
-const unsigned int SHADOW_HEIGHT = 2048;
+const unsigned int SHADOW_WIDTH = 1024;
+const unsigned int SHADOW_HEIGHT = 1024;
+const int CASCADE_COUNT = 4;
+const int MAX_DIRECTIONAL_LIGHTS = 4;
+const float SHADOW_FAR_PLANE = 1000.0f;
 bool showDepthMap;
+bool showCascadeColors = false;
 
 GLenum glCheckError_(const char *file, int line) {
 	GLenum errorCode;
@@ -149,6 +161,9 @@ void keyboardCallback(GLFWwindow* window, int key, int scancode, int action, int
 
 	if (key == GLFW_KEY_M && action == GLFW_PRESS)
 		showDepthMap = !showDepthMap;
+
+	if (key == GLFW_KEY_N && action == GLFW_PRESS)
+		showCascadeColors = !showCascadeColors;
 
 	if (key == GLFW_KEY_I && action == GLFW_PRESS)
 		wireframeMode = !wireframeMode;
@@ -369,15 +384,13 @@ void initUniforms() {
 	glUniformMatrix4fv(projectionLoc, 1, GL_FALSE, glm::value_ptr(projection));
 
 	//set the light direction (direction towards the light)
-	lightDir = glm::vec3(0.0f, 1.0f, 1.0f);
 	lightRotation = glm::rotate(glm::mat4(1.0f), glm::radians(lightAngle), glm::vec3(0.0f, 1.0f, 0.0f));
-	lightDirLoc = glGetUniformLocation(myCustomShader.shaderProgram, "lightDir");	
-	glUniform3fv(lightDirLoc, 1, glm::value_ptr(glm::inverseTranspose(glm::mat3(view * lightRotation)) * lightDir));
 
-	//set light color
-	lightColor = glm::vec3(1.0f, 1.0f, 1.0f); //white light
-	lightColorLoc = glGetUniformLocation(myCustomShader.shaderProgram, "lightColor");
-	glUniform3fv(lightColorLoc, 1, glm::value_ptr(lightColor));
+	directionalLights.clear();
+	DirectionalLight light;
+	light.direction = glm::vec3(0.0f, 1.0f, 1.0f);
+	light.color = glm::vec3(1.0f, 1.0f, 1.0f);
+	directionalLights.push_back(light);
 
 	lightShader.useShaderProgram();
 	glUniformMatrix4fv(glGetUniformLocation(lightShader.shaderProgram, "projection"), 1, GL_FALSE, glm::value_ptr(projection));
@@ -387,20 +400,28 @@ void initFBO() {
 	glGenFramebuffers(1, &shadowMapFBO);
 
 	glGenTextures(1, &depthMapTexture);
-	glBindTexture(GL_TEXTURE_2D, depthMapTexture);
-	glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT, SHADOW_WIDTH, SHADOW_HEIGHT, 0,GL_DEPTH_COMPONENT, GL_FLOAT, NULL);
-	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+	glBindTexture(GL_TEXTURE_2D_ARRAY, depthMapTexture);
+	glTexImage3D(GL_TEXTURE_2D_ARRAY,
+		0,
+		GL_DEPTH_COMPONENT32F,
+		SHADOW_WIDTH,
+		SHADOW_HEIGHT,
+		MAX_DIRECTIONAL_LIGHTS * CASCADE_COUNT,
+		0,
+		GL_DEPTH_COMPONENT,
+		GL_FLOAT,
+		NULL);
+	glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+	glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
 
 	float borderColor[] = {1.0f, 1.0f, 1.0f, 1.0f};
-	glTexParameterfv(GL_TEXTURE_2D, GL_TEXTURE_BORDER_COLOR, borderColor);
-	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_BORDER);
-	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_BORDER);
+	glTexParameterfv(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_BORDER_COLOR, borderColor);
+	glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_BORDER);
+	glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_BORDER);
+	glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE);
 
 	// atach:
 	glBindFramebuffer(GL_FRAMEBUFFER, shadowMapFBO);
-	glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, depthMapTexture, 0);
-
 	glDrawBuffer(GL_NONE);
 	glReadBuffer(GL_NONE);
 
@@ -408,14 +429,84 @@ void initFBO() {
 
 }
 
-glm::mat4 computeLightSpaceTrMatrix() {
-	//TODO - Return the light-space transformation matrix
-	glm::vec3 lightPostion = lightRotation * glm::vec4(lightDir,1.0f);
-	auto lightView = glm::lookAt(lightPostion, glm::vec3(0.0f),glm::vec3(0.0f, 1.0f, 0.0f));
-	const GLfloat near_plane = 0.1f, far_plane = 6.0f;
+std::array<float, CASCADE_COUNT> computeCascadeSplits() {
+	const float cameraNearPlane = 0.1f;
+	const float splitLambda = 0.65f;
+	std::array<float, CASCADE_COUNT> splits;
 
-	auto lightProj = glm::ortho(-1.0f, 1.0f, -1.0f, 1.0f, near_plane, far_plane);
-	return lightProj * lightView;
+	for (int cascade = 0; cascade < CASCADE_COUNT; cascade++) {
+		float fraction = (cascade + 1.0f) / CASCADE_COUNT;
+		float logarithmicSplit = cameraNearPlane * std::pow(SHADOW_FAR_PLANE / cameraNearPlane, fraction);
+		float uniformSplit = cameraNearPlane + (SHADOW_FAR_PLANE - cameraNearPlane) * fraction;
+		splits[cascade] = splitLambda * logarithmicSplit + (1.0f - splitLambda) * uniformSplit;
+	}
+
+	splits[CASCADE_COUNT - 1] = SHADOW_FAR_PLANE;
+	return splits;
+}
+
+glm::mat4 computeLightSpaceTrMatrix(const DirectionalLight& light, float cascadeNear, float cascadeFar) {
+	glm::mat4 inverseView = glm::inverse(view);
+	glm::vec3 cameraPosition = glm::vec3(inverseView[3]);
+	glm::vec3 cameraRight = glm::normalize(glm::vec3(inverseView[0]));
+	glm::vec3 cameraUp = glm::normalize(glm::vec3(inverseView[1]));
+	glm::vec3 cameraForward = -glm::normalize(glm::vec3(inverseView[2]));
+
+	float aspectRatio = (float)retina_width / (float)retina_height;
+	float tangent = std::tan(glm::radians(fov) * 0.5f);
+	float nearHeight = tangent * cascadeNear;
+	float nearWidth = nearHeight * aspectRatio;
+	float farHeight = tangent * cascadeFar;
+	float farWidth = farHeight * aspectRatio;
+	glm::vec3 nearCenter = cameraPosition + cameraForward * cascadeNear;
+	glm::vec3 farCenter = cameraPosition + cameraForward * cascadeFar;
+	glm::vec3 frustumCorners[8];
+
+	int corner = 0;
+	for (int side = -1; side <= 1; side += 2) {
+		for (int up = -1; up <= 1; up += 2) {
+			frustumCorners[corner++] = nearCenter + cameraRight * (nearWidth * side) + cameraUp * (nearHeight * up);
+			frustumCorners[corner++] = farCenter + cameraRight * (farWidth * side) + cameraUp * (farHeight * up);
+		}
+	}
+
+	glm::vec3 center(0.0f);
+	for (int index = 0; index < 8; index++)
+		center += frustumCorners[index];
+	center /= 8.0f;
+
+	float radius = 0.0f;
+	for (int index = 0; index < 8; index++)
+		radius = glm::max(radius, glm::length(frustumCorners[index] - center));
+	radius = std::ceil(radius);
+
+	glm::vec3 lightDirection = glm::normalize(glm::mat3(lightRotation) * light.direction);
+	glm::vec3 lightUp(0.0f, 1.0f, 0.0f);
+	if (std::abs(glm::dot(lightDirection, lightUp)) > 0.99f)
+		lightUp = glm::vec3(1.0f, 0.0f, 0.0f);
+
+	glm::mat4 lightView = glm::lookAt(center + lightDirection * (radius + 50.0f), center, lightUp);
+	glm::vec3 minimum(std::numeric_limits<float>::max());
+	glm::vec3 maximum(std::numeric_limits<float>::lowest());
+
+	for (int index = 0; index < 8; index++) {
+		glm::vec3 cornerInLightSpace = glm::vec3(lightView * glm::vec4(frustumCorners[index], 1.0f));
+		minimum = glm::min(minimum, cornerInLightSpace);
+		maximum = glm::max(maximum, cornerInLightSpace);
+	}
+
+	const float depthPadding = 50.0f;
+	float nearPlane = glm::max(0.1f, -maximum.z - depthPadding);
+	float farPlane = glm::max(nearPlane + 1.0f, -minimum.z + depthPadding);
+	glm::mat4 lightProjection = glm::ortho(
+		minimum.x,
+		maximum.x,
+		minimum.y,
+		maximum.y,
+		nearPlane,
+		farPlane);
+
+	return lightProjection * lightView;
 }
 
 void drawObjects(gps::Shader shader, bool depthPass) {
@@ -452,14 +543,40 @@ void drawObjects(gps::Shader shader, bool depthPass) {
 void renderScene() {
 
 	lightRotation = glm::rotate(glm::mat4(1.0f), glm::radians(lightAngle), glm::vec3(0.0f, 1.0f, 0.0f));
+	view = myCamera.getViewMatrix();
+	std::array<float, CASCADE_COUNT> cascadeSplits = computeCascadeSplits();
+	std::array<glm::mat4, MAX_DIRECTIONAL_LIGHTS * CASCADE_COUNT> lightSpaceMatrices;
+
+	for (int lightIndex = 0; lightIndex < (int)directionalLights.size(); lightIndex++) {
+		float cascadeNear = 0.1f;
+		for (int cascade = 0; cascade < CASCADE_COUNT; cascade++) {
+			int matrixIndex = lightIndex * CASCADE_COUNT + cascade;
+			lightSpaceMatrices[matrixIndex] = computeLightSpaceTrMatrix(
+				directionalLights[lightIndex],
+				cascadeNear,
+				cascadeSplits[cascade]);
+			cascadeNear = cascadeSplits[cascade];
+		}
+	}
 
 	// depth maps creation pass
 	depthMapShader.useShaderProgram();
-	glUniformMatrix4fv(glGetUniformLocation(depthMapShader.shaderProgram, "lightSpaceTrMatrix"), 1, GL_FALSE, glm::value_ptr(computeLightSpaceTrMatrix()));
 	glViewport(0,0,SHADOW_WIDTH,SHADOW_HEIGHT);
 	glBindFramebuffer(GL_FRAMEBUFFER, shadowMapFBO);
-	glClear(GL_DEPTH_BUFFER_BIT);
-	drawObjects(depthMapShader, true);
+	for (int lightIndex = 0; lightIndex < (int)directionalLights.size(); lightIndex++) {
+		for (int cascade = 0; cascade < CASCADE_COUNT; cascade++) {
+			int layer = lightIndex * CASCADE_COUNT + cascade;
+
+			glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, depthMapTexture, 0, layer);
+			glClear(GL_DEPTH_BUFFER_BIT);
+			glUniformMatrix4fv(
+				glGetUniformLocation(depthMapShader.shaderProgram, "lightSpaceTrMatrix"),
+				1,
+				GL_FALSE,
+				glm::value_ptr(lightSpaceMatrices[layer]));
+			drawObjects(depthMapShader, true);
+		}
+	}
 	glBindFramebuffer(GL_FRAMEBUFFER, 0);
 
 	// render depth map on screen - toggled with the M key
@@ -472,8 +589,9 @@ void renderScene() {
 
 		//bind the depth map
 		glActiveTexture(GL_TEXTURE0);
-		glBindTexture(GL_TEXTURE_2D, depthMapTexture);
+		glBindTexture(GL_TEXTURE_2D_ARRAY, depthMapTexture);
 		glUniform1i(glGetUniformLocation(screenQuadShader.shaderProgram, "depthMap"), 0);
+		glUniform1i(glGetUniformLocation(screenQuadShader.shaderProgram, "depthLayer"), 0);
 
 		glDisable(GL_DEPTH_TEST);
 		screenQuad.Draw(screenQuadShader);
@@ -493,19 +611,47 @@ void renderScene() {
 
 		myCustomShader.useShaderProgram();
 
-		view = myCamera.getViewMatrix();
 		glUniformMatrix4fv(viewLoc, 1, GL_FALSE, glm::value_ptr(view));
-		glUniform3fv(lightDirLoc, 1, glm::value_ptr(glm::inverseTranspose(glm::mat3(view * lightRotation)) * lightDir));
+		glUniform1i(
+			glGetUniformLocation(myCustomShader.shaderProgram, "directionalLightCount"),
+			(int)directionalLights.size());
+		glUniform1i(
+			glGetUniformLocation(myCustomShader.shaderProgram, "showCascadeColors"),
+			showCascadeColors ? 1 : 0);
+		glUniform1fv(
+			glGetUniformLocation(myCustomShader.shaderProgram, "cascadePlaneDistances[0]"),
+			CASCADE_COUNT,
+			cascadeSplits.data());
+
+		for (int lightIndex = 0; lightIndex < (int)directionalLights.size(); lightIndex++) {
+			std::string lightDirectionName = "lightDirs[" + std::to_string(lightIndex) + "]";
+			std::string lightColorName = "lightColors[" + std::to_string(lightIndex) + "]";
+			glm::vec3 lightDirectionEye = glm::inverseTranspose(glm::mat3(view * lightRotation)) *
+				directionalLights[lightIndex].direction;
+			glUniform3fv(
+				glGetUniformLocation(myCustomShader.shaderProgram, lightDirectionName.c_str()),
+				1,
+				glm::value_ptr(lightDirectionEye));
+			glUniform3fv(
+				glGetUniformLocation(myCustomShader.shaderProgram, lightColorName.c_str()),
+				1,
+				glm::value_ptr(directionalLights[lightIndex].color));
+
+			for (int cascade = 0; cascade < CASCADE_COUNT; cascade++) {
+				int matrixIndex = lightIndex * CASCADE_COUNT + cascade;
+				std::string matrixName = "lightSpaceTrMatrices[" + std::to_string(matrixIndex) + "]";
+				glUniformMatrix4fv(
+					glGetUniformLocation(myCustomShader.shaderProgram, matrixName.c_str()),
+					1,
+					GL_FALSE,
+					glm::value_ptr(lightSpaceMatrices[matrixIndex]));
+			}
+		}
 
 		//bind the shadow map
 		glActiveTexture(GL_TEXTURE3);
-		glBindTexture(GL_TEXTURE_2D, depthMapTexture);
+		glBindTexture(GL_TEXTURE_2D_ARRAY, depthMapTexture);
 		glUniform1i(glGetUniformLocation(myCustomShader.shaderProgram, "shadowMap"), 3);
-
-		glUniformMatrix4fv(glGetUniformLocation(myCustomShader.shaderProgram, "lightSpaceTrMatrix"),
-			1,
-			GL_FALSE,
-			glm::value_ptr(computeLightSpaceTrMatrix()));
 
 		drawObjects(myCustomShader, false);
 
@@ -515,12 +661,17 @@ void renderScene() {
 
 		glUniformMatrix4fv(glGetUniformLocation(lightShader.shaderProgram, "view"), 1, GL_FALSE, glm::value_ptr(view));
 
-		model = lightRotation;
-		model = glm::translate(model, 1.0f * lightDir);
-		model = glm::scale(model, glm::vec3(0.05f, 0.05f, 0.05f));
-		glUniformMatrix4fv(glGetUniformLocation(lightShader.shaderProgram, "model"), 1, GL_FALSE, glm::value_ptr(model));
-
-		lightCube.Draw(lightShader);
+		for (int lightIndex = 0; lightIndex < (int)directionalLights.size(); lightIndex++) {
+			model = lightRotation;
+			model = glm::translate(model, 1.0f * directionalLights[lightIndex].direction);
+			model = glm::scale(model, glm::vec3(0.05f, 0.05f, 0.05f));
+			glUniformMatrix4fv(
+				glGetUniformLocation(lightShader.shaderProgram, "model"),
+				1,
+				GL_FALSE,
+				glm::value_ptr(model));
+			lightCube.Draw(lightShader);
+		}
 	}
 
 

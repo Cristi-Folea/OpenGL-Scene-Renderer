@@ -6,7 +6,7 @@
 - [Cubemaps](https://learnopengl.com/Advanced-OpenGL/Cubemaps)
 
 ## Ce as vrea:
-1. Cascaded Shadow Mapping cu cele 4 zone randate cu tente de culoare diferite
+1. Cascaded Shadow Mapping cu cele 4 zone randate cu tente de culoare diferite (DONE)
 2. Ceata fog
 3. Zoom cu rotita (DONE)
 4. Sprites
@@ -16,6 +16,7 @@
 ### Implementat:
 - Blinn Phong
 - Camera
+- Cascaded Shadow Mapping
 
 
 

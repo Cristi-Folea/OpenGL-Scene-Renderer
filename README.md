@@ -12,7 +12,8 @@ Scena curentă conține modelul Nanosuit, un plan pentru sol și un cub alb care
 - Zoom cu rotița mouse-ului, prin ajustarea câmpului vizual.
 - Iluminare Blinn–Phong: componente ambientale, diffuse și speculare.
 - Texturi diffuse și speculare, acolo unde sunt disponibile.
-- Shadow mapping cu depth map generată într-un framebuffer.
+- Cascaded shadow mapping cu patru frusta de umbră și suport pentru mai multe lumini direcționale.
+- Vizualizarea culorilor cascadelor pentru depanare.
 - Afișarea depth map-ului pentru depanare.
 - Comutare între randarea solidă și wireframe.
 - Rotirea modelului și a luminii cu ajutorul tastaturii.
@@ -30,13 +31,14 @@ Scena curentă conține modelul Nanosuit, un plan pentru sol și un cub alb care
 | J / L | Rotirea luminii |
 | I | Comutare solid / wireframe |
 | M | Afișarea sau ascunderea depth map-ului |
+| N | Comutarea nuanțelor pentru cele patru cascade de umbră |
 | Esc | Închiderea aplicației |
 
 ## Cum funcționează randarea umbrelor
 
-La fiecare cadru, scena este desenată mai întâi din perspectiva luminii într-un framebuffer dedicat. Adâncimea rezultată este salvată într-o textură. În etapa de randare normală, fragment shader-ul compară adâncimea fragmentului cu depth map-ul pentru a determina dacă acesta este umbrit.
+La fiecare cadru, frustum-ul camerei este împărțit în patru cascade, cu intervale logaritmice și uniforme combinate. Scena este desenată din perspectiva fiecărei lumini direcționale și cascade într-un layer al unei texturi de adâncime 2D array. În randarea normală, fragment shader-ul selectează cascada după distanța față de cameră și compară adâncimea fragmentului cu layer-ul corespunzător.
 
-Tasta `M` afișează depth map-ul pe un quad pe tot ecranul. Acesta este doar un mod de depanare, nu o altă randare a scenei.
+Tasta `M` afișează depth map-ul primei cascade pe un quad pe tot ecranul. Tasta `N` colorează scena diferit pentru fiecare interval de cascadă; ambele sunt moduri de depanare.
 
 ## Organizarea proiectului
 
