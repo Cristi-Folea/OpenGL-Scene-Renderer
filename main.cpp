@@ -29,9 +29,7 @@
 #include "Camera.hpp"
 
 #include <iostream>
-#include <array>
 #include <cmath>
-#include <limits>
 #include <string>
 #include <vector>
 
@@ -445,10 +443,10 @@ void initFBO() {
 
 }
 
-std::array<float, CASCADE_COUNT> computeCascadeSplits() {
+std::vector<float> computeCascadeSplits() {
 	const float cameraNearPlane = 0.1f;
 	const float splitLambda = 0.65f;
-	std::array<float, CASCADE_COUNT> splits;
+	std::vector<float> splits(CASCADE_COUNT);
 
 	for (int cascade = 0; cascade < CASCADE_COUNT; cascade++) {
 		float fraction = (cascade + 1.0f) / CASCADE_COUNT;
@@ -465,7 +463,8 @@ void includeModelBounds(
 	const ModelBounds& bounds,
 	const glm::mat4& modelMatrix,
 	glm::vec3& minimum,
-	glm::vec3& maximum) {
+	glm::vec3& maximum,
+	bool& hasBounds) {
 	if (!bounds.valid)
 		return;
 
@@ -477,16 +476,22 @@ void includeModelBounds(
 					y == 0 ? bounds.minimum.y : bounds.maximum.y,
 					z == 0 ? bounds.minimum.z : bounds.maximum.z);
 				glm::vec3 worldCorner = glm::vec3(modelMatrix * glm::vec4(corner, 1.0f));
-				minimum = glm::min(minimum, worldCorner);
-				maximum = glm::max(maximum, worldCorner);
+				if (!hasBounds) {
+					minimum = worldCorner;
+					maximum = worldCorner;
+					hasBounds = true;
+				}
+				else {
+					minimum = glm::min(minimum, worldCorner);
+					maximum = glm::max(maximum, worldCorner);
+				}
 			}
 		}
 	}
 }
 
 void computeSceneBounds(glm::vec3& minimum, glm::vec3& maximum) {
-	minimum = glm::vec3(std::numeric_limits<float>::max());
-	maximum = glm::vec3(std::numeric_limits<float>::lowest());
+	bool hasBounds = false;
 
 	glm::mat4 rotatingModel = glm::rotate(
 		glm::mat4(1.0f),
@@ -495,16 +500,15 @@ void computeSceneBounds(glm::vec3& minimum, glm::vec3& maximum) {
 	glm::mat4 groundModel = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, -1.0f, 0.0f));
 	groundModel = glm::scale(groundModel, glm::vec3(0.5f));
 
-	includeModelBounds(nanosuitBounds, rotatingModel, minimum, maximum);
-	includeModelBounds(cityBounds, rotatingModel, minimum, maximum);
-	includeModelBounds(groundBounds, groundModel, minimum, maximum);
-	includeModelBounds(terrainBounds, groundModel, minimum, maximum);
+	includeModelBounds(nanosuitBounds, rotatingModel, minimum, maximum, hasBounds);
+	includeModelBounds(cityBounds, rotatingModel, minimum, maximum, hasBounds);
+	includeModelBounds(groundBounds, groundModel, minimum, maximum, hasBounds);
+	includeModelBounds(terrainBounds, groundModel, minimum, maximum, hasBounds);
 }
 
-std::array<float, CASCADE_COUNT> computeCascadeBlendWidths(
-	const std::array<float, CASCADE_COUNT>& splits) {
+std::vector<float> computeCascadeBlendWidths(const std::vector<float>& splits) {
 	const float cameraNearPlane = 0.1f;
-	std::array<float, CASCADE_COUNT> blendWidths = {};
+	std::vector<float> blendWidths(CASCADE_COUNT, 0.0f);
 
 	for (int cascade = 0; cascade < CASCADE_COUNT - 1; cascade++) {
 		float previousSplit = cascade == 0 ? cameraNearPlane : splits[cascade - 1];
@@ -577,10 +581,11 @@ glm::mat4 computeLightSpaceTrMatrix(
 	}
 
 	glm::mat4 lightView = glm::lookAt(center + lightDirection * lightDistance, center, lightUp);
-	glm::vec3 minimum(std::numeric_limits<float>::max());
-	glm::vec3 maximum(std::numeric_limits<float>::lowest());
+	glm::vec3 firstCornerInLightSpace = glm::vec3(lightView * glm::vec4(frustumCorners[0], 1.0f));
+	glm::vec3 minimum = firstCornerInLightSpace;
+	glm::vec3 maximum = firstCornerInLightSpace;
 
-	for (int index = 0; index < 8; index++) {
+	for (int index = 1; index < 8; index++) {
 		glm::vec3 cornerInLightSpace = glm::vec3(lightView * glm::vec4(frustumCorners[index], 1.0f));
 		minimum = glm::min(minimum, cornerInLightSpace);
 		maximum = glm::max(maximum, cornerInLightSpace);
@@ -649,12 +654,12 @@ void renderScene() {
 
 	lightRotation = glm::rotate(glm::mat4(1.0f), glm::radians(lightAngle), glm::vec3(0.0f, 1.0f, 0.0f));
 	view = myCamera.getViewMatrix();
-	std::array<float, CASCADE_COUNT> cascadeSplits = computeCascadeSplits();
-	std::array<float, CASCADE_COUNT> cascadeBlendWidths = computeCascadeBlendWidths(cascadeSplits);
+	std::vector<float> cascadeSplits = computeCascadeSplits();
+	std::vector<float> cascadeBlendWidths = computeCascadeBlendWidths(cascadeSplits);
 	glm::vec3 sceneMinimum;
 	glm::vec3 sceneMaximum;
 	computeSceneBounds(sceneMinimum, sceneMaximum);
-	std::array<glm::mat4, MAX_DIRECTIONAL_LIGHTS * CASCADE_COUNT> lightSpaceMatrices;
+	std::vector<glm::mat4> lightSpaceMatrices(MAX_DIRECTIONAL_LIGHTS * CASCADE_COUNT);
 
 	for (int lightIndex = 0; lightIndex < (int)directionalLights.size(); lightIndex++) {
 		for (int cascade = 0; cascade < CASCADE_COUNT; cascade++) {

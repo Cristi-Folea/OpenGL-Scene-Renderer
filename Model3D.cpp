@@ -1,5 +1,4 @@
 #include "Model3D.hpp"
-#include <limits>
 
 namespace gps {
 
@@ -22,15 +21,19 @@ namespace gps {
 	}
 
 	bool Model3D::getBoundingBox(glm::vec3& minimum, glm::vec3& maximum) const {
-		minimum = glm::vec3(std::numeric_limits<float>::max());
-		maximum = glm::vec3(std::numeric_limits<float>::lowest());
 		bool hasVertices = false;
 
 		for (size_t meshIndex = 0; meshIndex < meshes.size(); meshIndex++) {
 			for (size_t vertexIndex = 0; vertexIndex < meshes[meshIndex].vertices.size(); vertexIndex++) {
 				const glm::vec3& position = meshes[meshIndex].vertices[vertexIndex].Position;
-				minimum = glm::min(minimum, position);
-				maximum = glm::max(maximum, position);
+				if (!hasVertices) {
+					minimum = position;
+					maximum = position;
+				}
+				else {
+					minimum = glm::min(minimum, position);
+					maximum = glm::max(maximum, position);
+				}
 				hasVertices = true;
 			}
 		}
