@@ -148,7 +148,7 @@ void frameBufferResizeCallback(GLFWwindow* window, int width, int height) {
 	retina_width = width;
 	retina_height = height;
 
-	projection = glm::perspective(glm::radians(fov), (float)retina_width / (float)retina_height, 0.1f, 1000.0f);
+	projection = glm::perspective(glm::radians(fov), (float)retina_width / (float)retina_height, 0.1f, 10000.0f);
 
 	myCustomShader.useShaderProgram();
 	glUniformMatrix4fv(glGetUniformLocation(myCustomShader.shaderProgram, "projection"),1, GL_FALSE, glm::value_ptr(projection));
@@ -222,7 +222,7 @@ void scrollBack(GLFWwindow* window, double xoffset, double yoffset) {
 	if (fov > 90.0f)
 		fov = 90.0f;
 
-	projection= glm::perspective(glm::radians(fov), (float)retina_width / (float)retina_height, 0.1f, 1000.0f);
+	projection= glm::perspective(glm::radians(fov), (float)retina_width / (float)retina_height, 0.1f, 10000.0f);
 
 	// Custom Shader
 	myCustomShader.useShaderProgram();
@@ -392,7 +392,7 @@ void initUniforms() {
 	normalMatrixLoc = glGetUniformLocation(myCustomShader.shaderProgram, "normalMatrix");
 	glUniformMatrix3fv(normalMatrixLoc, 1, GL_FALSE, glm::value_ptr(normalMatrix));
 	
-	projection = glm::perspective(glm::radians(fov), (float)retina_width / (float)retina_height, 0.1f, 1000.0f);
+	projection = glm::perspective(glm::radians(fov), (float)retina_width / (float)retina_height, 0.1f, 10000.0f);
 	projectionLoc = glGetUniformLocation(myCustomShader.shaderProgram, "projection");
 	glUniformMatrix4fv(projectionLoc, 1, GL_FALSE, glm::value_ptr(projection));
 
@@ -683,7 +683,6 @@ void renderScene() {
 		glUniform1i(glGetUniformLocation(screenQuadShader.shaderProgram, "depthMap"), 0);
 		glUniform1i(glGetUniformLocation(screenQuadShader.shaderProgram, "depthLayer"), 0);
 		glUniform1i(glGetUniformLocation(screenQuadShader.shaderProgram, "showDepthMap"), 1);
-
 		glDisable(GL_DEPTH_TEST);
 		screenQuad.Draw(screenQuadShader);
 		glEnable(GL_DEPTH_TEST);
