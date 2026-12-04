@@ -36,7 +36,7 @@ Scena curentă conține modelul Nanosuit, un plan pentru sol și un cub alb care
 
 ## Cum funcționează randarea umbrelor
 
-La fiecare cadru, frustum-ul camerei este împărțit în patru cascade, cu intervale logaritmice și uniforme combinate. Bounds-urile scenei sunt incluse la calcularea frustum-ului luminii, astfel încât obiectele din afara cadrului camerei pot proiecta umbre în scenă. Umbrele se amestecă în zone suprapuse între cascade. Scena este desenată din perspectiva fiecărei lumini direcționale și cascade într-un layer al unei texturi de adâncime 2D array.
+La fiecare cadru, frustum-ul camerei este împărțit în patru cascade, cu intervale logaritmice și uniforme combinate. Bounds-urile scenei sunt incluse la calcularea frustum-ului luminii, astfel încât obiectele din afara cadrului camerei pot proiecta umbre în scenă. Scena este desenată din perspectiva fiecărei lumini direcționale și cascade într-un layer al unei texturi de adâncime 2D array.
 
 Tasta `M` afișează depth map-ul primei cascade pe un quad pe tot ecranul. Tasta `N` colorează scena diferit pentru fiecare interval de cascadă; ambele sunt moduri de depanare.
 

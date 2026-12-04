@@ -16,7 +16,6 @@ uniform vec3 lightDirs[MAX_DIRECTIONAL_LIGHTS];
 uniform vec3 lightColors[MAX_DIRECTIONAL_LIGHTS];
 uniform mat4 lightSpaceTrMatrices[MAX_DIRECTIONAL_LIGHTS * CASCADE_COUNT];
 uniform float cascadePlaneDistances[CASCADE_COUNT];
-uniform float cascadeBlendWidths[CASCADE_COUNT];
 uniform int directionalLightCount;
 uniform int showCascadeColors;
 
@@ -87,31 +86,6 @@ float computeShadow(int lightIndex, int cascadeIndex)
 	return shadow;
 }
 
-float computeBlendedShadow(int lightIndex, float viewDepth)
-{
-	if (viewDepth > cascadePlaneDistances[CASCADE_COUNT - 1])
-		return 0.0f;
-
-	for (int cascade = 0; cascade < CASCADE_COUNT - 1; cascade++) {
-		float split = cascadePlaneDistances[cascade];
-		float width = cascadeBlendWidths[cascade];
-		float blendStart = split - width;
-		float blendEnd = split + width;
-
-		if (viewDepth < blendStart)
-			return computeShadow(lightIndex, cascade);
-		if (viewDepth <= blendEnd) {
-			float blend = smoothstep(blendStart, blendEnd, viewDepth);
-			return mix(
-				computeShadow(lightIndex, cascade),
-				computeShadow(lightIndex, cascade + 1),
-				blend);
-		}
-	}
-
-	return computeShadow(lightIndex, CASCADE_COUNT - 1);
-}
-
 void main() 
 {
 	vec4 texel = texture(diffuseTexture, fTexCoords);
@@ -126,7 +100,7 @@ void main()
 		vec3 diffuse;
 		vec3 specular;
 		computeLightComponents(lightDirs[lightIndex], lightColors[lightIndex], ambient, diffuse, specular);
-		float shadow = computeBlendedShadow(lightIndex, viewDepth);
+		float shadow = computeShadow(lightIndex, cascadeIndex);
 
 		ambient *= texel.rgb;
 		diffuse *= texel.rgb;
