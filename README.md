@@ -13,6 +13,7 @@ Scena curentă conține modelul Nanosuit, un plan pentru sol și un cub alb care
 - Iluminare Blinn–Phong: componente ambientale, diffuse și speculare.
 - Texturi diffuse și speculare, acolo unde sunt disponibile.
 - Fog la distanță, care estompează obiectele îndepărtate spre culoarea fundalului.
+- Cer cu gradient procedural între orizont și zenit.
 - Cascaded shadow mapping cu patru frusta de umbră și suport pentru mai multe lumini direcționale.
 - Vizualizarea culorilor cascadelor pentru depanare.
 - Afișarea depth map-ului pentru depanare.

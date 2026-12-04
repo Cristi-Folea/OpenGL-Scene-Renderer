@@ -339,7 +339,7 @@ bool initOpenGLWindow()
 
 void initOpenGLState()
 {
-	glClearColor(0.3f, 0.3f, 0.3f, 1.0f);
+	glClearColor(0.65f, 0.78f, 0.9f, 1.0f);
 	glViewport(0, 0, retina_width, retina_height);
 
 	glEnable(GL_DEPTH_TEST); // enable depth-testing
@@ -682,22 +682,28 @@ void renderScene() {
 		glBindTexture(GL_TEXTURE_2D_ARRAY, depthMapTexture);
 		glUniform1i(glGetUniformLocation(screenQuadShader.shaderProgram, "depthMap"), 0);
 		glUniform1i(glGetUniformLocation(screenQuadShader.shaderProgram, "depthLayer"), 0);
+		glUniform1i(glGetUniformLocation(screenQuadShader.shaderProgram, "showDepthMap"), 1);
 
 		glDisable(GL_DEPTH_TEST);
 		screenQuad.Draw(screenQuadShader);
 		glEnable(GL_DEPTH_TEST);
 	}
 	else {
+		// final scene rendering pass (with shadows)
+		glViewport(0, 0, retina_width, retina_height);
+
+		glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+
+		screenQuadShader.useShaderProgram();
+		glUniform1i(glGetUniformLocation(screenQuadShader.shaderProgram, "showDepthMap"), 0);
+		glDisable(GL_DEPTH_TEST);
+		screenQuad.Draw(screenQuadShader);
+		glEnable(GL_DEPTH_TEST);
 
 		if (wireframeMode)
 			glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
 		else
 			glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
-
-		// final scene rendering pass (with shadows)
-		glViewport(0, 0, retina_width, retina_height);
-
-		glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
 		myCustomShader.useShaderProgram();
 
