@@ -28,6 +28,9 @@ uniform sampler2DArray shadowMap;
 float ambientStrength = 0.2f;
 float specularStrength = 0.5f;
 float shininess = 32.0f;
+const float FOG_START = 150.0f;
+const float FOG_END = 600.0f;
+const vec3 FOG_COLOR = vec3(0.3f);
 
 void computeLightComponents(vec3 lightDir, vec3 lightColor, out vec3 ambient, out vec3 diffuse, out vec3 specular)
 {
@@ -118,5 +121,6 @@ void main()
 		color *= cascadeColors[colorCascade];
 	}
 
+	color = mix(color, FOG_COLOR, smoothstep(FOG_START, FOG_END, viewDepth));
 	fColor = vec4(min(color, 1.0f), 1.0f);
 }
