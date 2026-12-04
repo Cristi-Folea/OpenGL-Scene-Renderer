@@ -41,6 +41,21 @@ namespace gps {
 		return hasVertices;
 	}
 
+	bool Model3D::getSurfaceTriangles(std::vector<glm::vec3>& triangles) const {
+		triangles.clear();
+
+		for (size_t meshIndex = 0; meshIndex < meshes.size(); meshIndex++) {
+			const std::vector<gps::Vertex>& vertices = meshes[meshIndex].vertices;
+			for (size_t vertexIndex = 0; vertexIndex + 2 < vertices.size(); vertexIndex += 3) {
+				triangles.push_back(vertices[vertexIndex].Position);
+				triangles.push_back(vertices[vertexIndex + 1].Position);
+				triangles.push_back(vertices[vertexIndex + 2].Position);
+			}
+		}
+
+		return !triangles.empty();
+	}
+
 	// Does the parsing of the .obj file and fills in the data structure
 	void Model3D::ReadOBJ(std::string fileName, std::string basePath) {
 

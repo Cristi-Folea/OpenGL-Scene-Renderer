@@ -13,6 +13,8 @@ Scena curentă conține modelul Nanosuit, un plan pentru sol și un cub alb care
 - Iluminare Blinn–Phong: componente ambientale, diffuse și speculare.
 - Texturi diffuse și speculare, acolo unde sunt disponibile.
 - Cascaded shadow mapping cu patru frusta de umbră și suport pentru mai multe lumini direcționale.
+- Iarbă generată prin instanțiere pe suprafețele orientate în sus ale terenului într-o rază mobilă în jurul camerei, animată de vânt și inclusă în randarea umbrelor.
+- Obiectele din afara frustum-ului camerei sunt excluse din randarea scenei folosind volumele lor de încadrare.
 - Vizualizarea culorilor cascadelor pentru depanare.
 - Afișarea depth map-ului pentru depanare.
 - Comutare între randarea solidă și wireframe.
@@ -32,6 +34,7 @@ Scena curentă conține modelul Nanosuit, un plan pentru sol și un cub alb care
 | I | Comutare solid / wireframe |
 | M | Afișarea sau ascunderea depth map-ului |
 | N | Comutarea nuanțelor pentru cele patru cascade de umbră |
+| G | Activarea sau dezactivarea ierbii animate |
 | Esc | Închiderea aplicației |
 
 ## Cum funcționează randarea umbrelor
@@ -39,6 +42,8 @@ Scena curentă conține modelul Nanosuit, un plan pentru sol și un cub alb care
 La fiecare cadru, frustum-ul camerei este împărțit în patru cascade, cu intervale logaritmice și uniforme combinate. Bounds-urile scenei sunt incluse la calcularea frustum-ului luminii, astfel încât obiectele din afara cadrului camerei pot proiecta umbre în scenă. Zonele de tranziție între cascade se suprapun și amestecă umbrele pentru a evita rupturile la limite. Scena este desenată din perspectiva fiecărei lumini direcționale și cascade într-un layer al unei texturi de adâncime 2D array.
 
 Tasta `M` afișează depth map-ul primei cascade pe un quad pe tot ecranul. Tasta `N` colorează scena diferit pentru fiecare interval de cascadă; ambele sunt moduri de depanare.
+
+Iarba folosește poziții stabile într-o grilă, proiectate pe triunghiurile orientate în sus ale terenului, într-o rază de 100 de unități în jurul camerei. Patch-ul se actualizează pe măsură ce camera se deplasează, fără să schimbe pozițiile firelor care rămân în raza comună. Firele sunt animate în vertex shader, iar aceeași deformare bazată pe timp este folosită la generarea depth map-urilor, astfel încât umbrele se mișcă împreună cu ele.
 
 ## Organizarea proiectului
 

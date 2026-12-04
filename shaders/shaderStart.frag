@@ -19,6 +19,7 @@ uniform float cascadePlaneDistances[CASCADE_COUNT];
 uniform float cascadeBlendWidths[CASCADE_COUNT];
 uniform int directionalLightCount;
 uniform int showCascadeColors;
+uniform int isInstancedGrass;
 
 //texture
 uniform sampler2D diffuseTexture;
@@ -130,6 +131,11 @@ void main()
 {
 	vec4 texel = texture(diffuseTexture, fTexCoords);
 	if(texel.a < 0.5) discard;
+	if (isInstancedGrass == 1) {
+		vec3 baseColor = vec3(0.08f, 0.22f, 0.025f);
+		vec3 tipColor = vec3(0.30f, 0.52f, 0.08f);
+		texel.rgb = mix(baseColor, tipColor, smoothstep(0.0f, 1.0f, fTexCoords.y));
+	}
 
 	float viewDepth = -fPosEye.z;
 	int cascadeIndex = getCascadeIndex(viewDepth);
