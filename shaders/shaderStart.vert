@@ -8,14 +8,18 @@ out vec3 fNormal;
 out vec4 fPosEye;
 out vec2 fTexCoords;
 
-out vec4 fragPosLightSpace;
+// Removed by cascaded:
+//out vec4 fragPosLightSpace;
+
+//Cascaded:
+out vec3 fPosWorld;
 
 uniform mat4 model;
 uniform mat4 view;
 uniform mat4 projection;
 uniform	mat3 normalMatrix;
-
-uniform mat4 lightSpaceTrMatrix;
+// Cascaded removed:
+//uniform mat4 lightSpaceTrMatrix;
 
 void main() 
 {
@@ -23,8 +27,10 @@ void main()
 	fPosEye = view * model * vec4(vPosition, 1.0f);
 	fNormal = normalize(normalMatrix * vNormal);
 	fTexCoords = vTexCoords;
+
+	fPosWorld = vec3(model * vec4(vPosition, 1.0));
 	gl_Position = projection * view * model * vec4(vPosition, 1.0f);
 
-	fragPosLightSpace = lightSpaceTrMatrix * model * vec4(vPosition, 1.0f);
-	fTexCoords = vTexCoords;
+	// Removed by Cascaded:
+    // fragPosLightSpace = lightSpaceTrMatrix * model * vec4(vPosition, 1.0f);
 }

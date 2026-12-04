@@ -4,7 +4,7 @@ namespace gps {
 
     //Camera constructor
     Camera::Camera(glm::vec3 cameraPosition, glm::vec3 cameraTarget, glm::vec3 cameraUp) {
-        //TODO
+
         this->cameraPosition = cameraPosition;
         this->cameraTarget = cameraTarget;
         this->cameraUpDirection = cameraUp;
@@ -12,6 +12,11 @@ namespace gps {
         auto direction = glm::normalize(cameraTarget - cameraPosition);
         yaw = glm::degrees(atan2(direction.z, direction.x));
         pitch = glm::degrees(asin(direction.y));
+
+        fov = 45.0f;
+        nearPlane = 0.1f;
+        farPlane = 1000.0f;
+        speed = 10.0f;
         
     }
 
@@ -20,8 +25,7 @@ namespace gps {
         return glm::lookAt(cameraPosition, cameraTarget, this->cameraUpDirection);
     }
 
-
-    void Camera::move(MOVE_DIRECTION direction, float speed) {
+    void Camera::move(MOVE_DIRECTION direction) {
 
         glm::vec3 front = glm::normalize(cameraTarget - cameraPosition);
         glm::vec3 right = glm::normalize(glm::cross(front, cameraUpDirection));

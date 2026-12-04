@@ -29,6 +29,7 @@ namespace gps {
     public:
         GLuint shaderProgram;
         void loadShader(std::string vertexShaderFileName, std::string fragmentShaderFileName);
+        void loadShader(std::string vertexShaderFileName, std::string geometryShaderFileName,std::string fragmentShaderFileName);
         void useShaderProgram();
     
     private:

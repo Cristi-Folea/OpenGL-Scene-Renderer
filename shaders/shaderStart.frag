@@ -1,11 +1,21 @@
 #version 410 core
 
 
+layout(std140) uniform LightSpaceMatrices{
+	mat4 lightSpaceMatrices[5];
+};
+
+uniform float cascadePlaneDistances[4];
 
 in vec3 fNormal;
 in vec4 fPosEye;
 in vec2 fTexCoords;
-in vec4 fragPosLightSpace;
+// Removed by cascade:
+//in vec4 fragPosLightSpace;
+
+//Cascaded:
+in vec3 fPosWorld;
+uniform bool showCascadeColors;
 
 out vec4 fColor;
 
@@ -17,7 +27,7 @@ uniform	vec3 lightColor;
 uniform sampler2D diffuseTexture;
 uniform sampler2D specularTexture;
 
-uniform sampler2D shadowMap;
+uniform sampler2DArray shadowMap;
 
 vec3 ambient;
 float ambientStrength = 0.2f;
@@ -25,6 +35,8 @@ vec3 diffuse;
 vec3 specular;
 float specularStrength = 0.5f;
 float shininess = 32.0f;
+
+int cascade;
 
 
 // Blinn - Phong
@@ -56,12 +68,22 @@ void computeLightComponents()
 
 float computeShadow(){
 
+	int layer = 0;
+	float viewDepth = -fPosEye.z;
+
+	while ( layer < 4 && viewDepth > cascadePlaneDistances[layer]){
+		layer++;
+	}
+	cascade = layer;
+
 	float bias = 0.005f;
+
+	vec4 fragPosLightSpace = lightSpaceMatrices[layer] * vec4(fPosWorld,1.0);
 
 	vec3 normalizedCoords = fragPosLightSpace.xyz / fragPosLightSpace.w;
 	normalizedCoords = normalizedCoords * 0.5 + 0.5;
 
-	float closestDepth = texture(shadowMap, normalizedCoords.xy).r;
+	float closestDepth = texture(shadowMap, vec3(normalizedCoords.xy, float(layer))).r;
 
 	float currentDepth = normalizedCoords.z;
 	if (currentDepth > 1.0f) return 0.0f;
@@ -82,8 +104,19 @@ void main()
 	ambient *= texel.rgb;
 	diffuse *= texel.rgb;
 	specular *= texel.rgb;
-
 	vec3 color = min((ambient +(1.0f - shadow)*diffuse) + (1.0f - shadow)*specular, 1.0f);
-    
+
+	if (showCascadeColors){
+		vec3 colors[5] = vec3[5](
+				vec3(1.0, 0.2, 0.2),
+				vec3(0.2, 1.0, 0.2),
+				vec3(0.2, 0.2, 1.0),
+				vec3(1.0, 1.0, 0.2),
+				vec3(1.0, 0.2, 1.0)
+		);
+
+		color = mix(color, colors[cascade], 0.4);
+	}
+
     fColor = vec4(color, 1.0f);
 }
