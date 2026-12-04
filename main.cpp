@@ -95,7 +95,6 @@ gps::Shader myCustomShader;
 gps::Shader lightShader;
 gps::Shader screenQuadShader;
 gps::Shader depthMapShader;
-gps::Shader grassShader;
 
 // SHADOWS:
 GLuint shadowMapFBO;
@@ -348,8 +347,6 @@ void initShaders() {
 	screenQuadShader.useShaderProgram();
 	depthMapShader.loadShader(SHADERS_PATH "depthMap.vert", SHADERS_PATH "depthMap.frag");
 	depthMapShader.useShaderProgram();
-	grassShader.loadShader(SHADERS_PATH "grass.vert", SHADERS_PATH "grass.frag");
-	grassShader.useShaderProgram();
 }
 
 void initUniforms() {
@@ -448,28 +445,7 @@ void drawObjects(gps::Shader shader, bool depthPass) {
 	}
 
 	ground.Draw(shader);
-
-	grassShader.useShaderProgram();
-
-	glUniformMatrix4fv(glGetUniformLocation(grassShader.shaderProgram, "model"), 1, GL_FALSE, glm::value_ptr(model));
-	glUniformMatrix4fv(glGetUniformLocation(grassShader.shaderProgram, "view"), 1, GL_FALSE, glm::value_ptr(view));
-	glUniformMatrix4fv(glGetUniformLocation(grassShader.shaderProgram, "projection"), 1, GL_FALSE, glm::value_ptr(projection));
-
-	glUniform3f(glGetUniformLocation(grassShader.shaderProgram, "lightDir"), 0.5f, 1.0f, 0.3f);
-	glUniform1f(glGetUniformLocation(grassShader.shaderProgram, "grassHeight"), 1.0f);
-	glUniform1f(glGetUniformLocation(grassShader.shaderProgram, "density"), 65.0f);
-	glUniform1f(glGetUniformLocation(grassShader.shaderProgram, "time"), (float)glfwGetTime());
-
-	int totalLayers = 20;
-	glUniform1f(glGetUniformLocation(grassShader.shaderProgram, "totalLayers"), (float)totalLayers);
-
-	// Disable face culling so blades remain visible from side angles
-	glDisable(GL_CULL_FACE);
-	for (int i = 0; i < totalLayers; ++i) {
-		glUniform1f(glGetUniformLocation(grassShader.shaderProgram, "layerIndex"), (float)i);
-		teren.Draw(grassShader);
-	}
-	glEnable(GL_CULL_FACE);
+	teren.Draw(shader);
 
 }
 
