@@ -30,7 +30,6 @@
 
 #include <iostream>
 #include <cmath>
-#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -64,30 +63,7 @@ struct ModelBounds {
 	bool valid;
 };
 
-struct GrassInstance {
-	glm::vec4 positionYaw;
-	glm::vec2 heightPhase;
-};
-
-struct GrassTriangle {
-	glm::vec3 first;
-	glm::vec3 second;
-	glm::vec3 third;
-	float minimumX;
-	float maximumX;
-	float minimumZ;
-	float maximumZ;
-};
-
 std::vector<DirectionalLight> directionalLights;
-std::vector<GrassTriangle> grassTerrainTriangles;
-std::vector<std::vector<size_t>> grassTriangleBins;
-std::vector<GrassInstance> grassInstances;
-std::vector<GrassInstance> visibleGrassInstances;
-float grassTerrainMinimumX;
-float grassTerrainMinimumZ;
-int grassTerrainBinColumns;
-int grassTerrainBinRows;
 ModelBounds nanosuitBounds;
 ModelBounds groundBounds;
 ModelBounds terrainBounds;
@@ -147,23 +123,6 @@ const float SHADOW_FAR_PLANE = 1000.0f;
 const float CASCADE_BLEND_FRACTION = 0.1f;
 bool showDepthMap;
 bool showCascadeColors = false;
-bool grassEnabled = true;
-GLuint grassVertexArray;
-GLuint visibleGrassVertexArray;
-GLuint grassVertexBuffer;
-GLuint grassInstanceBuffer;
-GLuint visibleGrassInstanceBuffer;
-GLuint grassTexture;
-GLsizei grassInstanceCount;
-const float GRASS_PATCH_RADIUS = 100.0f;
-const float GRASS_PATCH_UPDATE_DISTANCE = 1.0f;
-const float GRASS_TRIANGLE_BIN_SIZE = 32.0f;
-const float GRASS_CULLING_RADIUS = 1.5f;
-const int GRASS_INSTANCE_TARGET = 90000;
-const float GRASS_TIME_SCALE = 1.4f;
-const float GRASS_WIND_STRENGTH = 0.3f;
-glm::vec2 lastGrassPatchCenter(0.0f);
-bool grassPatchInitialized = false;
 
 GLenum glCheckError_(const char *file, int line) {
 	GLenum errorCode;
@@ -214,11 +173,6 @@ void keyboardCallback(GLFWwindow* window, int key, int scancode, int action, int
 
 	if (key == GLFW_KEY_N && action == GLFW_PRESS)
 		showCascadeColors = !showCascadeColors;
-
-	if (key == GLFW_KEY_G && action == GLFW_PRESS) {
-		grassEnabled = !grassEnabled;
-		grassPatchInitialized = false;
-	}
 
 	if (key == GLFW_KEY_I && action == GLFW_PRESS)
 		wireframeMode = !wireframeMode;
@@ -411,362 +365,6 @@ void initObjects() {
 	groundBounds.valid = ground.getBoundingBox(groundBounds.minimum, groundBounds.maximum);
 	terrainBounds.valid = teren.getBoundingBox(terrainBounds.minimum, terrainBounds.maximum);
 	cityBounds.valid = oras.getBoundingBox(cityBounds.minimum, cityBounds.maximum);
-}
-
-void addGrassVertex(
-	std::vector<gps::Vertex>& vertices,
-	const glm::vec3& position,
-	const glm::vec3& normal,
-	const glm::vec2& texCoords) {
-	gps::Vertex vertex;
-	vertex.Position = position;
-	vertex.Normal = normal;
-	vertex.TexCoords = texCoords;
-	vertices.push_back(vertex);
-}
-
-void addGrassBladePlane(
-	std::vector<gps::Vertex>& vertices,
-	const glm::vec3& side,
-	const glm::vec3& normal) {
-	glm::vec3 baseLeft = -side * 0.045f;
-	glm::vec3 baseRight = side * 0.045f;
-	glm::vec3 tipLeft = -side * 0.006f + glm::vec3(0.0f, 1.0f, 0.0f);
-	glm::vec3 tipRight = side * 0.006f + glm::vec3(0.0f, 1.0f, 0.0f);
-
-	addGrassVertex(vertices, baseLeft, normal, glm::vec2(0.0f, 0.0f));
-	addGrassVertex(vertices, baseRight, normal, glm::vec2(1.0f, 0.0f));
-	addGrassVertex(vertices, tipRight, normal, glm::vec2(1.0f, 1.0f));
-	addGrassVertex(vertices, baseLeft, normal, glm::vec2(0.0f, 0.0f));
-	addGrassVertex(vertices, tipRight, normal, glm::vec2(1.0f, 1.0f));
-	addGrassVertex(vertices, tipLeft, normal, glm::vec2(0.0f, 1.0f));
-}
-
-int getGrassBinCoordinate(float position, float minimum, int binCount) {
-	int coordinate = (int)std::floor((position - minimum) / GRASS_TRIANGLE_BIN_SIZE);
-	return glm::clamp(coordinate, 0, binCount - 1);
-}
-
-void buildGrassTriangleBins() {
-	grassTerrainMinimumX = grassTerrainTriangles[0].minimumX;
-	grassTerrainMinimumZ = grassTerrainTriangles[0].minimumZ;
-	float grassTerrainMaximumX = grassTerrainTriangles[0].maximumX;
-	float grassTerrainMaximumZ = grassTerrainTriangles[0].maximumZ;
-
-	for (size_t triangleIndex = 1; triangleIndex < grassTerrainTriangles.size(); triangleIndex++) {
-		const GrassTriangle& triangle = grassTerrainTriangles[triangleIndex];
-		grassTerrainMinimumX = glm::min(grassTerrainMinimumX, triangle.minimumX);
-		grassTerrainMinimumZ = glm::min(grassTerrainMinimumZ, triangle.minimumZ);
-		grassTerrainMaximumX = glm::max(grassTerrainMaximumX, triangle.maximumX);
-		grassTerrainMaximumZ = glm::max(grassTerrainMaximumZ, triangle.maximumZ);
-	}
-
-	grassTerrainBinColumns = (int)std::ceil(
-		(grassTerrainMaximumX - grassTerrainMinimumX) / GRASS_TRIANGLE_BIN_SIZE) + 1;
-	grassTerrainBinRows = (int)std::ceil(
-		(grassTerrainMaximumZ - grassTerrainMinimumZ) / GRASS_TRIANGLE_BIN_SIZE) + 1;
-	grassTriangleBins.resize(grassTerrainBinColumns * grassTerrainBinRows);
-
-	for (size_t triangleIndex = 0; triangleIndex < grassTerrainTriangles.size(); triangleIndex++) {
-		const GrassTriangle& triangle = grassTerrainTriangles[triangleIndex];
-		int firstColumn = getGrassBinCoordinate(
-			triangle.minimumX, grassTerrainMinimumX, grassTerrainBinColumns);
-		int lastColumn = getGrassBinCoordinate(
-			triangle.maximumX, grassTerrainMinimumX, grassTerrainBinColumns);
-		int firstRow = getGrassBinCoordinate(
-			triangle.minimumZ, grassTerrainMinimumZ, grassTerrainBinRows);
-		int lastRow = getGrassBinCoordinate(
-			triangle.maximumZ, grassTerrainMinimumZ, grassTerrainBinRows);
-
-		for (int row = firstRow; row <= lastRow; row++) {
-			for (int column = firstColumn; column <= lastColumn; column++) {
-				grassTriangleBins[row * grassTerrainBinColumns + column].push_back(triangleIndex);
-			}
-		}
-	}
-}
-
-unsigned int getGrassCellSeed(int cellX, int cellZ) {
-	unsigned int seed = (unsigned int)cellX * 0x8da6b343u ^
-		(unsigned int)cellZ * 0xd8163841u;
-	seed ^= seed >> 16;
-	seed *= 0x7feb352du;
-	seed ^= seed >> 15;
-	seed *= 0x846ca68bu;
-	seed ^= seed >> 16;
-	return seed == 0 ? 1u : seed;
-}
-
-float getGrassRandom(unsigned int& seed) {
-	seed ^= seed << 13;
-	seed ^= seed >> 17;
-	seed ^= seed << 5;
-	return (seed & 0x00ffffffu) / 16777216.0f;
-}
-
-bool getTerrainHeight(float x, float z, float& height) {
-	if (x < grassTerrainMinimumX || z < grassTerrainMinimumZ)
-		return false;
-
-	int column = (int)std::floor((x - grassTerrainMinimumX) / GRASS_TRIANGLE_BIN_SIZE);
-	int row = (int)std::floor((z - grassTerrainMinimumZ) / GRASS_TRIANGLE_BIN_SIZE);
-	if (column < 0 || column >= grassTerrainBinColumns ||
-		row < 0 || row >= grassTerrainBinRows)
-		return false;
-
-	const std::vector<size_t>& triangleIndices =
-		grassTriangleBins[row * grassTerrainBinColumns + column];
-	for (size_t index = 0; index < triangleIndices.size(); index++) {
-		const GrassTriangle& triangle = grassTerrainTriangles[triangleIndices[index]];
-		float denominator =
-			(triangle.second.z - triangle.third.z) * (triangle.first.x - triangle.third.x) +
-			(triangle.third.x - triangle.second.x) * (triangle.first.z - triangle.third.z);
-		if (std::abs(denominator) < 0.000001f)
-			continue;
-
-		float firstWeight =
-			((triangle.second.z - triangle.third.z) * (x - triangle.third.x) +
-				(triangle.third.x - triangle.second.x) * (z - triangle.third.z)) /
-			denominator;
-		float secondWeight =
-			((triangle.third.z - triangle.first.z) * (x - triangle.third.x) +
-				(triangle.first.x - triangle.third.x) * (z - triangle.third.z)) /
-			denominator;
-		float thirdWeight = 1.0f - firstWeight - secondWeight;
-		if (firstWeight < -0.0001f || secondWeight < -0.0001f || thirdWeight < -0.0001f)
-			continue;
-
-		height = firstWeight * triangle.first.y +
-			secondWeight * triangle.second.y +
-			thirdWeight * triangle.third.y;
-		return true;
-	}
-
-	return false;
-}
-
-bool initializeGrass() {
-	std::vector<glm::vec3> terrainVertices;
-	if (!teren.getSurfaceTriangles(terrainVertices)) {
-		std::cerr << "Cannot generate grass: terrain has no triangle data." << std::endl;
-		return false;
-	}
-
-	glm::mat4 terrainModel = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, -1.0f, 0.0f));
-	terrainModel = glm::scale(terrainModel, glm::vec3(0.5f));
-
-	for (size_t vertexIndex = 0; vertexIndex + 2 < terrainVertices.size(); vertexIndex += 3) {
-		glm::vec3 first = glm::vec3(terrainModel * glm::vec4(terrainVertices[vertexIndex], 1.0f));
-		glm::vec3 second = glm::vec3(terrainModel * glm::vec4(terrainVertices[vertexIndex + 1], 1.0f));
-		glm::vec3 third = glm::vec3(terrainModel * glm::vec4(terrainVertices[vertexIndex + 2], 1.0f));
-		glm::vec3 crossProduct = glm::cross(second - first, third - first);
-		float doubledArea = glm::length(crossProduct);
-
-		if (doubledArea <= 0.0001f || crossProduct.y / doubledArea < 0.8f)
-			continue;
-
-		GrassTriangle triangle;
-		triangle.first = first;
-		triangle.second = second;
-		triangle.third = third;
-		triangle.minimumX = glm::min(first.x, glm::min(second.x, third.x));
-		triangle.maximumX = glm::max(first.x, glm::max(second.x, third.x));
-		triangle.minimumZ = glm::min(first.z, glm::min(second.z, third.z));
-		triangle.maximumZ = glm::max(first.z, glm::max(second.z, third.z));
-		grassTerrainTriangles.push_back(triangle);
-	}
-
-	if (grassTerrainTriangles.empty()) {
-		std::cerr << "Cannot generate grass: terrain has no upward-facing surfaces." << std::endl;
-		return false;
-	}
-	buildGrassTriangleBins();
-
-	std::vector<gps::Vertex> bladeVertices;
-	addGrassBladePlane(bladeVertices, glm::vec3(1.0f, 0.0f, 0.0f), glm::vec3(0.0f, 0.0f, 1.0f));
-	addGrassBladePlane(bladeVertices, glm::vec3(0.0f, 0.0f, 1.0f), glm::vec3(1.0f, 0.0f, 0.0f));
-
-	glGenVertexArrays(1, &grassVertexArray);
-	glGenBuffers(1, &grassVertexBuffer);
-	glGenBuffers(1, &grassInstanceBuffer);
-
-	glBindVertexArray(grassVertexArray);
-	glBindBuffer(GL_ARRAY_BUFFER, grassVertexBuffer);
-	glBufferData(
-		GL_ARRAY_BUFFER,
-		bladeVertices.size() * sizeof(gps::Vertex),
-		bladeVertices.data(),
-		GL_STATIC_DRAW);
-	glEnableVertexAttribArray(0);
-	glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(gps::Vertex), (void*)offsetof(gps::Vertex, Position));
-	glEnableVertexAttribArray(1);
-	glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(gps::Vertex), (void*)offsetof(gps::Vertex, Normal));
-	glEnableVertexAttribArray(2);
-	glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, sizeof(gps::Vertex), (void*)offsetof(gps::Vertex, TexCoords));
-
-	glBindBuffer(GL_ARRAY_BUFFER, grassInstanceBuffer);
-	glBufferData(
-		GL_ARRAY_BUFFER,
-		GRASS_INSTANCE_TARGET * sizeof(GrassInstance),
-		NULL,
-		GL_DYNAMIC_DRAW);
-	glEnableVertexAttribArray(3);
-	glVertexAttribPointer(3, 4, GL_FLOAT, GL_FALSE, sizeof(GrassInstance), (void*)offsetof(GrassInstance, positionYaw));
-	glVertexAttribDivisor(3, 1);
-	glEnableVertexAttribArray(4);
-	glVertexAttribPointer(4, 2, GL_FLOAT, GL_FALSE, sizeof(GrassInstance), (void*)offsetof(GrassInstance, heightPhase));
-	glVertexAttribDivisor(4, 1);
-	glBindVertexArray(0);
-
-	glGenVertexArrays(1, &visibleGrassVertexArray);
-	glGenBuffers(1, &visibleGrassInstanceBuffer);
-	glBindVertexArray(visibleGrassVertexArray);
-	glBindBuffer(GL_ARRAY_BUFFER, grassVertexBuffer);
-	glEnableVertexAttribArray(0);
-	glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(gps::Vertex), (void*)offsetof(gps::Vertex, Position));
-	glEnableVertexAttribArray(1);
-	glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(gps::Vertex), (void*)offsetof(gps::Vertex, Normal));
-	glEnableVertexAttribArray(2);
-	glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, sizeof(gps::Vertex), (void*)offsetof(gps::Vertex, TexCoords));
-	glBindBuffer(GL_ARRAY_BUFFER, visibleGrassInstanceBuffer);
-	glBufferData(
-		GL_ARRAY_BUFFER,
-		GRASS_INSTANCE_TARGET * sizeof(GrassInstance),
-		NULL,
-		GL_STREAM_DRAW);
-	glEnableVertexAttribArray(3);
-	glVertexAttribPointer(3, 4, GL_FLOAT, GL_FALSE, sizeof(GrassInstance), (void*)offsetof(GrassInstance, positionYaw));
-	glVertexAttribDivisor(3, 1);
-	glEnableVertexAttribArray(4);
-	glVertexAttribPointer(4, 2, GL_FLOAT, GL_FALSE, sizeof(GrassInstance), (void*)offsetof(GrassInstance, heightPhase));
-	glVertexAttribDivisor(4, 1);
-	glBindVertexArray(0);
-
-	const unsigned char grassColor[] = {75, 135, 38, 255};
-	glGenTextures(1, &grassTexture);
-	glBindTexture(GL_TEXTURE_2D, grassTexture);
-	glTexImage2D(GL_TEXTURE_2D, 0, GL_SRGB8_ALPHA8, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, grassColor);
-	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-
-	return true;
-}
-
-void updateGrassPatch(const glm::vec3& cameraPosition) {
-	glm::vec2 cameraCenter(cameraPosition.x, cameraPosition.z);
-	glm::vec2 movement = cameraCenter - lastGrassPatchCenter;
-	float updateDistanceSquared = GRASS_PATCH_UPDATE_DISTANCE * GRASS_PATCH_UPDATE_DISTANCE;
-	if (grassPatchInitialized && glm::dot(movement, movement) < updateDistanceSquared)
-		return;
-
-	float radiusSquared = GRASS_PATCH_RADIUS * GRASS_PATCH_RADIUS;
-	grassInstances.clear();
-	grassInstances.reserve(GRASS_INSTANCE_TARGET);
-	int firstCellX = (int)std::floor(cameraCenter.x - GRASS_PATCH_RADIUS);
-	int lastCellX = (int)std::ceil(cameraCenter.x + GRASS_PATCH_RADIUS);
-	int firstCellZ = (int)std::floor(cameraCenter.y - GRASS_PATCH_RADIUS);
-	int lastCellZ = (int)std::ceil(cameraCenter.y + GRASS_PATCH_RADIUS);
-
-	for (int cellZ = firstCellZ;
-		cellZ <= lastCellZ && grassInstances.size() < GRASS_INSTANCE_TARGET;
-		cellZ++) {
-		for (int cellX = firstCellX;
-			cellX <= lastCellX && grassInstances.size() < GRASS_INSTANCE_TARGET;
-			cellX++) {
-			unsigned int seed = getGrassCellSeed(cellX, cellZ);
-			for (int sample = 0; sample < 4 && grassInstances.size() < GRASS_INSTANCE_TARGET; sample++) {
-				int subCellX = sample % 2;
-				int subCellZ = sample / 2;
-				float x = cellX + (subCellX + getGrassRandom(seed)) * 0.5f;
-				float z = cellZ + (subCellZ + getGrassRandom(seed)) * 0.5f;
-				glm::vec2 fromCenter(x - cameraCenter.x, z - cameraCenter.y);
-				if (glm::dot(fromCenter, fromCenter) > radiusSquared)
-					continue;
-
-				float height;
-				if (!getTerrainHeight(x, z, height))
-					continue;
-
-				GrassInstance instance;
-				instance.positionYaw = glm::vec4(x, height + 0.015f, z, getGrassRandom(seed) * 6.2831853f);
-				instance.heightPhase = glm::vec2(
-					3.0f + getGrassRandom(seed) * 0.55f,
-					getGrassRandom(seed) * 6.2831853f);
-				grassInstances.push_back(instance);
-			}
-		}
-	}
-
-	grassInstanceCount = (GLsizei)grassInstances.size();
-	if (!grassInstances.empty()) {
-		glBindBuffer(GL_ARRAY_BUFFER, grassInstanceBuffer);
-		glBufferSubData(
-			GL_ARRAY_BUFFER,
-			0,
-			grassInstances.size() * sizeof(GrassInstance),
-			grassInstances.data());
-	}
-	lastGrassPatchCenter = cameraCenter;
-	grassPatchInitialized = true;
-}
-
-void drawGrass(
-	gps::Shader shader,
-	float time,
-	const std::vector<glm::vec4>& frustumPlanes,
-	bool cullToFrustum) {
-	if (!grassEnabled || grassInstanceCount == 0)
-		return;
-
-	GLuint vertexArray = grassVertexArray;
-	GLsizei instanceCount = grassInstanceCount;
-	if (cullToFrustum) {
-		visibleGrassInstances.clear();
-		for (size_t instanceIndex = 0; instanceIndex < grassInstances.size(); instanceIndex++) {
-			const GrassInstance& instance = grassInstances[instanceIndex];
-			glm::vec3 position(instance.positionYaw);
-			bool outsideFrustum = false;
-
-			for (size_t planeIndex = 0; planeIndex < frustumPlanes.size(); planeIndex++) {
-				const glm::vec4& plane = frustumPlanes[planeIndex];
-				if (glm::dot(glm::vec3(plane), position) + plane.w < -GRASS_CULLING_RADIUS) {
-					outsideFrustum = true;
-					break;
-				}
-			}
-
-			if (!outsideFrustum)
-				visibleGrassInstances.push_back(instance);
-		}
-
-		if (visibleGrassInstances.empty())
-			return;
-
-		glBindBuffer(GL_ARRAY_BUFFER, visibleGrassInstanceBuffer);
-		glBufferSubData(
-			GL_ARRAY_BUFFER,
-			0,
-			visibleGrassInstances.size() * sizeof(GrassInstance),
-			visibleGrassInstances.data());
-		vertexArray = visibleGrassVertexArray;
-		instanceCount = (GLsizei)visibleGrassInstances.size();
-	}
-
-	shader.useShaderProgram();
-	glUniform1i(glGetUniformLocation(shader.shaderProgram, "isInstancedGrass"), 1);
-	glUniform1f(glGetUniformLocation(shader.shaderProgram, "time"), time);
-	glUniform1f(glGetUniformLocation(shader.shaderProgram, "timeScale"), GRASS_TIME_SCALE);
-	glUniform1f(glGetUniformLocation(shader.shaderProgram, "windStrength"), GRASS_WIND_STRENGTH);
-
-	if (shader.shaderProgram == myCustomShader.shaderProgram) {
-		glActiveTexture(GL_TEXTURE0);
-		glBindTexture(GL_TEXTURE_2D, grassTexture);
-		glUniform1i(glGetUniformLocation(shader.shaderProgram, "diffuseTexture"), 0);
-	}
-
-	glBindVertexArray(vertexArray);
-	glDrawArraysInstanced(GL_TRIANGLES, 0, 12, instanceCount);
-	glBindVertexArray(0);
 }
 
 void initShaders() {
@@ -1021,78 +619,9 @@ glm::mat4 computeLightSpaceTrMatrix(
 	return lightProjection * lightView;
 }
 
-std::vector<glm::vec4> getFrustumPlanes(const glm::mat4& clipMatrix) {
-	std::vector<glm::vec4> planes;
-	planes.reserve(6);
-
-	for (int axis = 0; axis < 3; axis++) {
-		glm::vec4 row(
-			clipMatrix[0][axis],
-			clipMatrix[1][axis],
-			clipMatrix[2][axis],
-			clipMatrix[3][axis]);
-		glm::vec4 fourthRow(
-			clipMatrix[0][3],
-			clipMatrix[1][3],
-			clipMatrix[2][3],
-			clipMatrix[3][3]);
-
-		glm::vec4 positivePlane = fourthRow + row;
-		glm::vec4 negativePlane = fourthRow - row;
-		float positiveLength = glm::length(glm::vec3(positivePlane));
-		float negativeLength = glm::length(glm::vec3(negativePlane));
-		if (positiveLength > 0.0f)
-			planes.push_back(positivePlane / positiveLength);
-		if (negativeLength > 0.0f)
-			planes.push_back(negativePlane / negativeLength);
-	}
-
-	return planes;
-}
-
-bool isModelInViewFrustum(
-	const ModelBounds& bounds,
-	const glm::mat4& modelMatrix,
-	const std::vector<glm::vec4>& frustumPlanes) {
-	if (!bounds.valid)
-		return true;
-
-	for (size_t planeIndex = 0; planeIndex < frustumPlanes.size(); planeIndex++) {
-		bool hasCornerInside = false;
-		const glm::vec4& plane = frustumPlanes[planeIndex];
-
-		for (int x = 0; x < 2 && !hasCornerInside; x++) {
-			for (int y = 0; y < 2 && !hasCornerInside; y++) {
-				for (int z = 0; z < 2; z++) {
-					glm::vec3 corner(
-						x == 0 ? bounds.minimum.x : bounds.maximum.x,
-						y == 0 ? bounds.minimum.y : bounds.maximum.y,
-						z == 0 ? bounds.minimum.z : bounds.maximum.z);
-					glm::vec3 worldCorner = glm::vec3(modelMatrix * glm::vec4(corner, 1.0f));
-					if (glm::dot(glm::vec3(plane), worldCorner) + plane.w >= 0.0f) {
-						hasCornerInside = true;
-						break;
-					}
-				}
-			}
-		}
-
-		if (!hasCornerInside)
-			return false;
-	}
-
-	return true;
-}
-
-void drawObjects(
-	gps::Shader shader,
-	bool depthPass,
-	float animationTime,
-	const std::vector<glm::vec4>& frustumPlanes,
-	const std::vector<glm::vec4>& grassFrustumPlanes) {
+void drawObjects(gps::Shader shader, bool depthPass) {
 		
 	shader.useShaderProgram();
-	glUniform1i(glGetUniformLocation(shader.shaderProgram, "isInstancedGrass"), 0);
 	
 	model = glm::rotate(glm::mat4(1.0f), glm::radians(angleY), glm::vec3(0.0f, 1.0f, 0.0f));
 	glUniformMatrix4fv(glGetUniformLocation(shader.shaderProgram, "model"), 1, GL_FALSE, glm::value_ptr(model));
@@ -1101,10 +630,8 @@ void drawObjects(
 		normalMatrix = glm::mat3(glm::inverseTranspose(view * model));
 		glUniformMatrix3fv(normalMatrixLoc, 1, GL_FALSE, glm::value_ptr(normalMatrix));
 	}
-	if (depthPass || isModelInViewFrustum(nanosuitBounds, model, frustumPlanes))
-		nanosuit.Draw(shader);
-	if (depthPass || isModelInViewFrustum(cityBounds, model, frustumPlanes))
-		oras.Draw(shader);
+	nanosuit.Draw(shader);
+	oras.Draw(shader);
 
 	model = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, -1.0f, 0.0f));
 	model = glm::scale(model, glm::vec3(0.5f));
@@ -1114,10 +641,8 @@ void drawObjects(
 		normalMatrix = glm::mat3(glm::inverseTranspose(view * model));
 		glUniformMatrix3fv(normalMatrixLoc, 1, GL_FALSE, glm::value_ptr(normalMatrix));
 	}
-	if (depthPass || isModelInViewFrustum(groundBounds, model, frustumPlanes))
-		ground.Draw(shader);
-	if (depthPass || isModelInViewFrustum(terrainBounds, model, frustumPlanes))
-		teren.Draw(shader);
+	ground.Draw(shader);
+	teren.Draw(shader);
 
 	if (!depthPass) {
 		model = glm::mat4(1.0f);
@@ -1126,22 +651,12 @@ void drawObjects(
 		glUniformMatrix3fv(normalMatrixLoc, 1, GL_FALSE, glm::value_ptr(normalMatrix));
 	}
 
-	bool cullingWasEnabled = glIsEnabled(GL_CULL_FACE) == GL_TRUE;
-	glDisable(GL_CULL_FACE);
-	drawGrass(shader, animationTime, grassFrustumPlanes, !depthPass);
-	if (cullingWasEnabled)
-		glEnable(GL_CULL_FACE);
-
 }
 
 void renderScene() {
 
 	lightRotation = glm::rotate(glm::mat4(1.0f), glm::radians(lightAngle), glm::vec3(0.0f, 1.0f, 0.0f));
 	view = myCamera.getViewMatrix();
-	std::vector<glm::vec4> viewFrustumPlanes = getFrustumPlanes(projection * view);
-	float animationTime = (float)glfwGetTime();
-	if (grassEnabled)
-		updateGrassPatch(glm::vec3(glm::inverse(view)[3]));
 	std::vector<float> cascadeSplits = computeCascadeSplits();
 	std::vector<float> cascadeBlendWidths = computeCascadeBlendWidths(cascadeSplits);
 	glm::vec3 sceneMinimum;
@@ -1182,13 +697,7 @@ void renderScene() {
 				1,
 				GL_FALSE,
 				glm::value_ptr(lightSpaceMatrices[layer]));
-			std::vector<glm::vec4> cascadeFrustumPlanes = getFrustumPlanes(lightSpaceMatrices[layer]);
-			drawObjects(
-				depthMapShader,
-				true,
-				animationTime,
-				viewFrustumPlanes,
-				cascadeFrustumPlanes);
+			drawObjects(depthMapShader, true);
 		}
 	}
 	glEnable(GL_CULL_FACE);
@@ -1272,12 +781,7 @@ void renderScene() {
 		glBindTexture(GL_TEXTURE_2D_ARRAY, depthMapTexture);
 		glUniform1i(glGetUniformLocation(myCustomShader.shaderProgram, "shadowMap"), 3);
 
-		drawObjects(
-			myCustomShader,
-			false,
-			animationTime,
-			viewFrustumPlanes,
-			viewFrustumPlanes);
+		drawObjects(myCustomShader, false);
 
 		//draw a white cube around the light
 
@@ -1302,12 +806,6 @@ void renderScene() {
 }
 
 void cleanup() {
-	glDeleteTextures(1, &grassTexture);
-	glDeleteVertexArrays(1, &grassVertexArray);
-	glDeleteVertexArrays(1, &visibleGrassVertexArray);
-	glDeleteBuffers(1, &grassVertexBuffer);
-	glDeleteBuffers(1, &grassInstanceBuffer);
-	glDeleteBuffers(1, &visibleGrassInstanceBuffer);
 	glDeleteTextures(1,& depthMapTexture);
 	glBindFramebuffer(GL_FRAMEBUFFER, 0);
 	glDeleteFramebuffers(1, &shadowMapFBO);
@@ -1327,7 +825,6 @@ int main(int argc, const char * argv[]) {
 
 	initOpenGLState();
 	initObjects();
-	initializeGrass();
 	initShaders();
 	initUniforms();
 	initFBO();

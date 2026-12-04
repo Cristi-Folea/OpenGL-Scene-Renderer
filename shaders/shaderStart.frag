@@ -19,7 +19,6 @@ uniform float cascadePlaneDistances[CASCADE_COUNT];
 uniform float cascadeBlendWidths[CASCADE_COUNT];
 uniform int directionalLightCount;
 uniform int showCascadeColors;
-uniform int isInstancedGrass;
 
 //texture
 uniform sampler2D diffuseTexture;
@@ -88,54 +87,35 @@ float computeShadow(int lightIndex, int cascadeIndex)
 	return shadow;
 }
 
-float computeBlendedShadow(int lightIndex, int cascadeIndex, float viewDepth)
+float computeBlendedShadow(int lightIndex, float viewDepth)
 {
-	if (cascadeIndex < 0)
+	if (viewDepth > cascadePlaneDistances[CASCADE_COUNT - 1])
 		return 0.0f;
 
-	float shadow = computeShadow(lightIndex, cascadeIndex);
+	for (int cascade = 0; cascade < CASCADE_COUNT - 1; cascade++) {
+		float split = cascadePlaneDistances[cascade];
+		float width = cascadeBlendWidths[cascade];
+		float blendStart = split - width;
+		float blendEnd = split + width;
 
-	if (cascadeIndex < CASCADE_COUNT - 1) {
-		float splitDistance = cascadePlaneDistances[cascadeIndex];
-		float blendWidth = cascadeBlendWidths[cascadeIndex];
-		float blendStart = splitDistance - blendWidth;
-		if (viewDepth >= blendStart) {
-			float nextShadow = computeShadow(lightIndex, cascadeIndex + 1);
-			float blendAmount = smoothstep(
-				blendStart,
-				splitDistance + blendWidth,
-				viewDepth);
-			shadow = mix(shadow, nextShadow, blendAmount);
-		}
-	}
-
-	if (cascadeIndex > 0) {
-		int previousCascade = cascadeIndex - 1;
-		float splitDistance = cascadePlaneDistances[previousCascade];
-		float blendWidth = cascadeBlendWidths[previousCascade];
-		float blendEnd = splitDistance + blendWidth;
+		if (viewDepth < blendStart)
+			return computeShadow(lightIndex, cascade);
 		if (viewDepth <= blendEnd) {
-			float previousShadow = computeShadow(lightIndex, previousCascade);
-			float blendAmount = smoothstep(
-				splitDistance - blendWidth,
-				blendEnd,
-				viewDepth);
-			shadow = mix(previousShadow, shadow, blendAmount);
+			float blend = smoothstep(blendStart, blendEnd, viewDepth);
+			return mix(
+				computeShadow(lightIndex, cascade),
+				computeShadow(lightIndex, cascade + 1),
+				blend);
 		}
 	}
 
-	return shadow;
+	return computeShadow(lightIndex, CASCADE_COUNT - 1);
 }
 
 void main() 
 {
 	vec4 texel = texture(diffuseTexture, fTexCoords);
 	if(texel.a < 0.5) discard;
-	if (isInstancedGrass == 1) {
-		vec3 baseColor = vec3(0.08f, 0.22f, 0.025f);
-		vec3 tipColor = vec3(0.30f, 0.52f, 0.08f);
-		texel.rgb = mix(baseColor, tipColor, smoothstep(0.0f, 1.0f, fTexCoords.y));
-	}
 
 	float viewDepth = -fPosEye.z;
 	int cascadeIndex = getCascadeIndex(viewDepth);
@@ -146,7 +126,7 @@ void main()
 		vec3 diffuse;
 		vec3 specular;
 		computeLightComponents(lightDirs[lightIndex], lightColors[lightIndex], ambient, diffuse, specular);
-		float shadow = computeBlendedShadow(lightIndex, cascadeIndex, viewDepth);
+		float shadow = computeBlendedShadow(lightIndex, viewDepth);
 
 		ambient *= texel.rgb;
 		diffuse *= texel.rgb;

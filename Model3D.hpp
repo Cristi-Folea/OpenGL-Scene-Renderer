@@ -23,7 +23,6 @@ namespace gps {
 
 		void Draw(gps::Shader shaderProgram);
 		bool getBoundingBox(glm::vec3& minimum, glm::vec3& maximum) const;
-		bool getSurfaceTriangles(std::vector<glm::vec3>& triangles) const;
 
     private:
 		// Component meshes - group of objects
