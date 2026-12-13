@@ -7,14 +7,14 @@
 #include <glm/gtx/transform.hpp>
 
 // Camera: unghiuri in grade, distante in unitatile scenei
-#define CAMERA_START_POSITION glm::vec3(0.0f, 2.0f, 5.5f)
-#define CAMERA_START_TARGET glm::vec3(0.0f)
+#define CAMERA_START_POSITION glm::vec3(-30, 116, 178)
+#define CAMERA_START_TARGET glm::vec3(-26, 19, 40)
 #define INITIAL_CAMERA_SPEED 100.0f
 #define SPRINT_MULTIPLIER 2.0f
 #define CAMERA_INERTIA 8.0f
 #define MOUSE_SENSITIVITY 0.05f
 #define MAX_PITCH_DEGREES 89.0f
-#define INITIAL_FOV 45.0f
+#define INITIAL_FOV 65.0f
 #define MIN_FOV 1.0f
 #define MAX_FOV 90.0f
 #define NEAR_PLANE 0.1f

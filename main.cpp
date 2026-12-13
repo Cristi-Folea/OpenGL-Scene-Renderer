@@ -15,6 +15,25 @@
 #endif
 
 #define OBJECTS_PATH "../objects/"
+#define FIREFLY_COUNT 120
+#define SCENE_SCALE 0.5f
+
+// Centrele din OBJ, inainte de scalare
+#define COW_CENTER glm::vec3(50.5f, 31.92f, -3.13f)
+#define SHIP_CENTER glm::vec3(-8.125f, 6.795f, 111.127f)
+#define SHIP_LEVEL_DEGREES -21.0f
+#define HOVER_HEIGHT 100.0f
+#define HOVER_AMPLITUDE 1.8f
+#define HOVER_SPEED 1.4f   // radiani/secunda
+#define SHIP_SPIN_SPEED 0.35f
+#define COW_TILT_DEGREES 24.0f
+#define BEAM_FADE_SECONDS 0.6f
+#define LIFT_SECONDS 5.0f
+#define LIFT_END (BEAM_FADE_SECONDS + LIFT_SECONDS)
+#define BEAM_SEGMENTS 64
+#define BEAM_BASE_OFFSET 12.0f
+#define LIGHT_OFFSET 13.0f
+
 #define SHADERS_PATH "../shaders/"
 
 #include <GLFW/glfw3.h>
@@ -50,17 +69,24 @@ glm::mat4 view;
 glm::mat4 projection;
 
 // Scena si rotatie (grade pe cadru)
-#define TERRAIN_SCALE 0.5f
-#define TERRAIN_OFFSET_Y (-5.47f)
-#define INITIAL_CAR_ANGLE 1.5f
 #define INITIAL_LIGHT_ANGLE 0.0f
-#define CAR_ROTATION_STEP 1.0f
 #define LIGHT_ROTATION_STEP 1.0f
 
-float carAngle = INITIAL_CAR_ANGLE;
 float lightAngle = INITIAL_LIGHT_ANGLE;
 gps::Skybox skybox;
 gps::Bloom bloom;
+float liftTime = -1.0f; // Inainte de prima apasare pe B.
+float beamStrength = 0.0f;
+glm::vec3 shipPosition;
+glm::mat4 flyingShipModel;
+glm::mat4 cowModel;
+gps::Shader beamShader;
+
+bool fogEnabled = true;
+bool flashlight = false;
+GLuint emptyVAO = 0;
+gps::Shader fireflyShader;
+
 bool isNight = false;
 float nightFactor = 0.0f;
 
@@ -69,8 +95,8 @@ bool wireframeMode = false;
 
 // CAMERA:
 gps::Camera camera(
-				CAMERA_START_POSITION,
-				CAMERA_START_TARGET,
+				CAMERA_START_POSITION * SCENE_SCALE,
+				CAMERA_START_TARGET * SCENE_SCALE,
 				glm::vec3(0.0f, 1.0f, 0.0f));
 float cameraSpeed = INITIAL_CAMERA_SPEED;
 float fov = INITIAL_FOV;
@@ -100,6 +126,20 @@ gps::Shader shadowShader;
 #define CASCADE_FAR_END 250.0f
 #define CASCADE_BLEND_START 0.9f   // Ultimele 10% se suprapun.
 #define SHADOW_TEXTURE_UNIT 3
+#define HEADLIGHT_TEXTURE_UNIT 4
+#define HEADLIGHT_COUNT 4
+#define HEADLIGHT_MAP_SIZE 512
+#define CUBE_FACE_FOV 90.0f
+#define HEADLIGHT_NEAR 0.1f
+#define HEADLIGHT_FAR 75.0f
+
+// Pozitii putin in fata sticlei, in coordonatele OBJ.
+const glm::vec3 headlights[HEADLIGHT_COUNT] = {
+    {-106.44f, 30.55f, 47.13f}, {-109.93f, 30.39f, 55.28f},
+    {-79.58f, 29.55f, 19.84f}, {-86.92f, 29.39f, 24.74f}
+};
+GLuint headlightMaps = 0;
+gps::Shader headlightShader;
 
 GLuint shadowMapFBO; // buffer de shadow maps
 GLuint depthMapTexture; // textura pentru shadow maps
@@ -127,9 +167,16 @@ GLenum glCheckError_(const char *file, int line) {
 }
 #define glCheckError() glCheckError_(__FILE__, __LINE__)
 
-gps::Model3D car;
-gps::Model3D terrain;
-gps::Model3D restaurant;
+gps::Model3D grass;
+gps::Model3D cow;
+gps::Model3D rocks;
+gps::Model3D tablet;
+gps::Model3D ground;
+gps::Model3D mountain;
+gps::Model3D trees;
+gps::Model3D ufo;
+gps::Model3D van1;
+gps::Model3D van2;
 
 GLuint whiteTexture = 0;
 
@@ -140,9 +187,16 @@ bool initObjects() {
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, white);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
     glBindTexture(GL_TEXTURE_2D, 0);
-    return car.LoadModel(OBJECTS_PATH "nanosuit/Mercedes_Benz.obj") &&
-           terrain.LoadModel(OBJECTS_PATH "terenv2/terenv2.obj") &&
-           restaurant.LoadModel(OBJECTS_PATH "terenv2/rest.obj");
+    return ground.LoadModel(OBJECTS_PATH "project/Terrain/Teren_UFO.obj") &&
+           mountain.LoadModel(OBJECTS_PATH "project/Munte/Teren_UFO.obj") &&
+           rocks.LoadModel(OBJECTS_PATH "project/Rocks/Teren_UFO.obj") &&
+           cow.LoadModel(OBJECTS_PATH "project/Cow/Teren_UFO.obj") &&
+           ufo.LoadModel(OBJECTS_PATH "project/UFO/Teren_UFO.obj") &&
+           van1.LoadModel(OBJECTS_PATH "project/Van1/Teren_UFO.obj") &&
+           van2.LoadModel(OBJECTS_PATH "project/Van2/Teren_UFO.obj") &&
+           tablet.LoadModel(OBJECTS_PATH "project/Tablet/Teren_UFO.obj") &&
+           trees.LoadModel(OBJECTS_PATH "project/Trees/Teren_UFO.obj") &&
+           grass.LoadModel(OBJECTS_PATH "project/Grass/Teren_UFO.obj");
 }
 
 void updateProjection() {
@@ -168,6 +222,16 @@ void keyboardCallback(GLFWwindow* window, int key, int scancode, int action, int
 
 	if (key == GLFW_KEY_T && action == GLFW_PRESS)
         isNight = !isNight;
+
+    if (key == GLFW_KEY_B && action == GLFW_PRESS) {
+        if (liftTime < 0.0f || liftTime >= LIFT_END + BEAM_FADE_SECONDS)
+            liftTime = 0.0f;
+    }
+
+    if (key == GLFW_KEY_G && action == GLFW_PRESS)
+        fogEnabled = !fogEnabled;
+    if (key == GLFW_KEY_F && action == GLFW_PRESS)
+        flashlight = !flashlight;
 
     if (key == GLFW_KEY_M && action == GLFW_PRESS)
         showCascades = !showCascades;
@@ -218,14 +282,6 @@ void scrollCallback(GLFWwindow* window, double xoffset, double yoffset) {
 
 void processMovement()
 {
-	if (pressedKeys[GLFW_KEY_Q]) {
-		carAngle -= CAR_ROTATION_STEP;
-	}
-
-	if (pressedKeys[GLFW_KEY_E]) {
-		carAngle += CAR_ROTATION_STEP;
-	}
-
 	if (pressedKeys[GLFW_KEY_J]) {
 		lightAngle -= LIGHT_ROTATION_STEP;
 	}
@@ -331,7 +387,16 @@ void initOpenGLState()
 }
 
 void initShaders() {
+    beamShader.loadShader(SHADERS_PATH "beam.vert", SHADERS_PATH "beam.frag");
+    fireflyShader.loadShader(SHADERS_PATH "fireflies.vert", SHADERS_PATH "fireflies.frag");
+    glGenVertexArrays(1, &emptyVAO);
     sceneShader.loadShader(SHADERS_PATH "shaderStart.vert", SHADERS_PATH "shaderStart.frag");
+    headlightShader.loadShader(SHADERS_PATH "depthMap.vert", SHADERS_PATH "headlightDepth.frag");
+    headlightShader.useShaderProgram();
+    headlightShader.setFloat("alphaCutoff", ALPHA_CUTOFF);
+    headlightShader.setInt("diffuseTexture", DIFFUSE_TEXTURE_UNIT);
+    headlightShader.setFloat("farPlane", HEADLIGHT_FAR * SCENE_SCALE);
+
     shadowShader.loadShader(SHADERS_PATH "depthMap.vert", SHADERS_PATH "depthMap.frag");
 
     shadowShader.useShaderProgram();
@@ -345,6 +410,12 @@ void initShaders() {
     sceneShader.setInt("specularTexture", SPECULAR_TEXTURE_UNIT);
     sceneShader.setInt("emissionTexture", EMISSION_TEXTURE_UNIT);
     sceneShader.setInt("shadowMap", SHADOW_TEXTURE_UNIT);
+    sceneShader.setInt("headlightMaps", HEADLIGHT_TEXTURE_UNIT);
+    sceneShader.setFloat("headlightFar", HEADLIGHT_FAR);
+    for (int i = 0; i < HEADLIGHT_COUNT; i++) {
+        std::string name = "headlights[" + std::to_string(i) + "]";
+        sceneShader.setVec3(name.c_str(), headlights[i]);
+    }
     sceneShader.setFloatArray("cascadeEnd[0]", cascadeEnd, CASCADE_COUNT);
 }
 
@@ -406,19 +477,96 @@ void drawObject(gps::Model3D& object, gps::Shader& shader, const glm::mat4& mode
     object.Draw(shader, whiteTexture, depthPass);
 }
 
-glm::mat4 getCarModel() {
-    return glm::rotate(glm::mat4(1.0f), glm::radians(carAngle), glm::vec3(0, 1, 0));
+// Aceleasi transformari pentru imagine si pentru fiecare cascada de umbre.
+void updateAbduction() {
+    if (liftTime >= 0.0f)
+        liftTime += deltaTime;
+
+    float lift = glm::smoothstep(BEAM_FADE_SECONDS, LIFT_END, liftTime);
+    beamStrength = glm::smoothstep(0.0f, BEAM_FADE_SECONDS, liftTime)
+                 - glm::smoothstep(LIFT_END, LIFT_END + BEAM_FADE_SECONDS, liftTime);
+
+    shipPosition = COW_CENTER;
+    shipPosition.y += HOVER_HEIGHT + HOVER_AMPLITUDE * glm::sin(lastFrame * HOVER_SPEED);
+
+    // Mutam centrul OZN-ului la origine, il indreptam si il rotim deasupra vacii.
+    glm::mat4 scene = glm::scale(glm::mat4(1.0f), glm::vec3(SCENE_SCALE));
+    flyingShipModel = glm::translate(scene, shipPosition);
+    flyingShipModel = glm::rotate(flyingShipModel, lastFrame * SHIP_SPIN_SPEED, glm::vec3(0, 1, 0));
+    flyingShipModel = glm::rotate(flyingShipModel, glm::radians(SHIP_LEVEL_DEGREES), glm::vec3(0, 0, 1));
+    flyingShipModel = glm::translate(flyingShipModel, -SHIP_CENTER);
+
+    glm::vec3 position = glm::mix(COW_CENTER, shipPosition, lift);
+    cowModel = glm::translate(scene, position);
+    cowModel = glm::rotate(cowModel, glm::radians(COW_TILT_DEGREES) * lift, glm::vec3(0, 0, 1));
+    cowModel = glm::translate(cowModel, -COW_CENTER);
 }
 
 void drawObjects(gps::Shader& shader, bool depthPass) {
-    drawObject(car, shader, getCarModel(), depthPass);
+    glm::mat4 model = glm::scale(glm::mat4(1.0f), glm::vec3(SCENE_SCALE));
+    drawObject(ground, shader, model, depthPass);
+    drawObject(mountain, shader, model, depthPass);
+    drawObject(rocks, shader, model, depthPass);
+    if (liftTime < LIFT_END)
+        drawObject(cow, shader, cowModel, depthPass);
+    if (!depthPass) shader.setBool("isUfo", true);
+    drawObject(ufo, shader, model, depthPass);
+    drawObject(ufo, shader, flyingShipModel, depthPass);
+    if (!depthPass) shader.setBool("isUfo", false);
+    drawObject(van1, shader, model, depthPass);
+    drawObject(van2, shader, model, depthPass);
+    drawObject(tablet, shader, model, depthPass);
+    // Frunzele sunt plane si trebuie vazute din ambele parti.
+    glDisable(GL_CULL_FACE);
+    drawObject(trees, shader, model, depthPass);
+    glEnable(GL_CULL_FACE);
+    drawObject(grass, shader, model, depthPass);
+}
 
-    // Keep the road level with the tires and the restaurant aligned with the terrain.
-    glm::mat4 environment(1.0f);
-    environment = glm::translate(environment, glm::vec3(0, TERRAIN_OFFSET_Y, 0));
-    environment = glm::scale(environment, glm::vec3(TERRAIN_SCALE));
-    drawObject(terrain, shader, environment, depthPass);
-    drawObject(restaurant, shader, environment, depthPass);
+// Farurile si obiectele din raza lor sunt fixe.
+bool initHeadlightShadows() {
+    // Ordinea fetelor OpenGL: +X, -X, +Y, -Y, +Z, -Z.
+    const glm::vec3 directions[] = {
+        {1,0,0}, {-1,0,0}, {0,1,0}, {0,-1,0}, {0,0,1}, {0,0,-1}
+    };
+    const glm::vec3 up[] = {
+        {0,-1,0}, {0,-1,0}, {0,0,1}, {0,0,-1}, {0,-1,0}, {0,-1,0}
+    };
+
+    glGenTextures(1, &headlightMaps);
+    glActiveTexture(GL_TEXTURE0 + HEADLIGHT_TEXTURE_UNIT);
+    glBindTexture(GL_TEXTURE_CUBE_MAP_ARRAY, headlightMaps);
+    glTexImage3D(GL_TEXTURE_CUBE_MAP_ARRAY, 0, GL_DEPTH_COMPONENT24,
+                 HEADLIGHT_MAP_SIZE, HEADLIGHT_MAP_SIZE, HEADLIGHT_COUNT * CUBEMAP_FACE_COUNT,
+                 0, GL_DEPTH_COMPONENT, GL_FLOAT, nullptr);
+    glTexParameteri(GL_TEXTURE_CUBE_MAP_ARRAY, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_CUBE_MAP_ARRAY, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_CUBE_MAP_ARRAY, GL_TEXTURE_COMPARE_MODE, GL_COMPARE_REF_TO_TEXTURE);
+    glEnable(GL_TEXTURE_CUBE_MAP_SEAMLESS);
+
+    glm::mat4 projection = glm::perspective(glm::radians(CUBE_FACE_FOV), 1.0f,
+                                            HEADLIGHT_NEAR * SCENE_SCALE, HEADLIGHT_FAR * SCENE_SCALE);
+    headlightShader.useShaderProgram();
+    glViewport(0, 0, HEADLIGHT_MAP_SIZE, HEADLIGHT_MAP_SIZE);
+    glBindFramebuffer(GL_FRAMEBUFFER, shadowMapFBO);
+    for (int i = 0; i < HEADLIGHT_COUNT; i++) {
+        glm::vec3 position = headlights[i] * SCENE_SCALE;
+        headlightShader.setVec3("lightPosition", position);
+        for (int face = 0; face < CUBEMAP_FACE_COUNT; face++) {
+            int layer = i * CUBEMAP_FACE_COUNT + face;
+            glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, headlightMaps, 0, layer);
+            if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+                glBindFramebuffer(GL_FRAMEBUFFER, 0);
+                return false;
+            }
+            glClear(GL_DEPTH_BUFFER_BIT);
+            glm::mat4 lightView = glm::lookAt(position, position + directions[face], up[face]);
+            headlightShader.setMat4("lightSpaceTrMatrix", projection * lightView);
+            drawObjects(headlightShader, true);
+        }
+    }
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    return true;
 }
 
 void renderShadowPass(const glm::vec3& direction) {
@@ -429,6 +577,8 @@ void renderShadowPass(const glm::vec3& direction) {
     shadowShader.useShaderProgram();
     glViewport(0, 0, SHADOW_MAP_SIZE, SHADOW_MAP_SIZE);
     glBindFramebuffer(GL_FRAMEBUFFER, shadowMapFBO);
+    // Pastreaza si obiectele dinspre lumina care arunca umbre in cascada.
+    glEnable(GL_DEPTH_CLAMP);
     for (int i = 0; i < CASCADE_COUNT; i++) {
         updateCascade(i, lightView, cameraToLight);
         glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, depthMapTexture, 0, i);
@@ -436,10 +586,11 @@ void renderShadowPass(const glm::vec3& direction) {
         shadowShader.setMat4("lightSpaceTrMatrix", lightMatrices[i]);
         drawObjects(shadowShader, true);
     }
+    glDisable(GL_DEPTH_CLAMP);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
 }
 
-void renderMainPass(const glm::vec3& direction) {
+void renderMainPass(const glm::vec3& direction, const glm::vec3& fogColor) {
     glViewport(0, 0, retina_width, retina_height);
     glPolygonMode(GL_FRONT_AND_BACK, wireframeMode ? GL_LINE : GL_FILL);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
@@ -453,8 +604,15 @@ void renderMainPass(const glm::vec3& direction) {
         lightColor = MOONLIGHT_COLOR;
 
     glm::vec3 ambient = glm::mix(DAY_AMBIENT_COLOR, NIGHT_AMBIENT_COLOR, nightFactor);
-    sceneShader.setFloat("nightLights", glm::smoothstep(NIGHT_LIGHTS_START, NIGHT_LIGHTS_FULL, nightFactor));
-    sceneShader.setMat4("worldToCar", glm::inverse(getCarModel()));
+    sceneShader.setBool("fogEnabled", fogEnabled);
+    sceneShader.setVec3("fogColor", fogColor);
+    sceneShader.setBool("flashlight", flashlight);
+    sceneShader.setFloat("vanLights", glm::smoothstep(NIGHT_LIGHTS_START, NIGHT_LIGHTS_FULL, nightFactor));
+    sceneShader.setFloat("sceneScale", SCENE_SCALE);
+    sceneShader.setFloat("time", lastFrame);
+    glm::vec3 light = shipPosition - glm::vec3(0, LIGHT_OFFSET, 0);
+    sceneShader.setVec3("shipLight", glm::vec3(view * glm::vec4(light * SCENE_SCALE, 1.0f)));
+    sceneShader.setFloat("beamStrength", beamStrength);
     sceneShader.setVec3("ambientColor", ambient);
     sceneShader.setVec3("lightColor", lightColor * strength);
     sceneShader.setMat4("view", view);
@@ -465,6 +623,8 @@ void renderMainPass(const glm::vec3& direction) {
 
     glActiveTexture(GL_TEXTURE0 + SHADOW_TEXTURE_UNIT);
     glBindTexture(GL_TEXTURE_2D_ARRAY, depthMapTexture);
+    glActiveTexture(GL_TEXTURE0 + HEADLIGHT_TEXTURE_UNIT);
+    glBindTexture(GL_TEXTURE_CUBE_MAP_ARRAY, headlightMaps);
     drawObjects(sceneShader, false);
 }
 
@@ -485,17 +645,68 @@ glm::vec3 getSunDirection() {
                      glm::cos(angle) * glm::cos(elevation));
 }
 
+void drawBeam() {
+    if (beamStrength <= 0.0f) return;
+
+    beamShader.useShaderProgram();
+    beamShader.setMat4("viewProjection", projection * view);
+    beamShader.setVec3("top", shipPosition);
+    beamShader.setFloat("bottom", COW_CENTER.y - BEAM_BASE_OFFSET);
+    beamShader.setFloat("sceneScale", SCENE_SCALE);
+    beamShader.setFloat("strength", beamStrength);
+    beamShader.setInt("segments", BEAM_SEGMENTS);
+
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_ONE, GL_ONE);
+    glDepthMask(GL_FALSE);
+    glDisable(GL_CULL_FACE);
+    glBindVertexArray(emptyVAO);
+    // Doua varfuri pe segment, plus prima pereche pentru inchiderea cercului.
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, 2 * (BEAM_SEGMENTS + 1));
+    glBindVertexArray(0);
+    glEnable(GL_CULL_FACE);
+    glDepthMask(GL_TRUE);
+    glDisable(GL_BLEND);
+}
+
+void drawFireflies() {
+    if (nightFactor <= NIGHT_LIGHTS_START) return;
+
+    fireflyShader.useShaderProgram();
+    fireflyShader.setMat4("view", view);
+    fireflyShader.setMat4("projection", projection);
+    fireflyShader.setFloat("time", lastFrame);
+    fireflyShader.setFloat("sceneScale", SCENE_SCALE);
+    fireflyShader.setFloat("brightness", glm::smoothstep(NIGHT_LIGHTS_START, NIGHT_LIGHTS_FULL, nightFactor));
+
+    // Puncte luminoase care se aduna peste imagine, fara sa scrie in depth buffer.
+    glEnable(GL_PROGRAM_POINT_SIZE);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_ONE, GL_ONE);
+    glDepthMask(GL_FALSE);
+    glBindVertexArray(emptyVAO);
+    glDrawArrays(GL_POINTS, 0, FIREFLY_COUNT);
+    glBindVertexArray(0);
+    glDepthMask(GL_TRUE);
+    glDisable(GL_BLEND);
+    glDisable(GL_PROGRAM_POINT_SIZE);
+}
+
 void renderScene() {
     view = camera.getViewMatrix();
     updateDayNight();
+    updateAbduction();
     glm::vec3 sun = getSunDirection();
     glm::vec3 direction = sun;
     if (sun.y < 0.0f)
         direction = -sun;
 
     renderShadowPass(direction);
-    renderMainPass(direction);
-    skybox.draw(view, projection, sun, nightFactor);
+    glm::vec3 fogColor = glm::mix(DAY_FOG_COLOR, NIGHT_FOG_COLOR, nightFactor);
+    renderMainPass(direction, fogColor);
+    skybox.draw(view, projection, sun, nightFactor, fogEnabled, fogColor);
+    drawBeam();
+    drawFireflies();
     if (!showCascades && !wireframeMode) {
         float bloomFactor = glm::smoothstep(BLOOM_START, BLOOM_FULL, nightFactor);
         bloom.draw(retina_width, retina_height, BLOOM_INTENSITY * bloomFactor);
@@ -503,14 +714,26 @@ void renderScene() {
 }
 
 void cleanup() {
-    car.cleanup();
-    terrain.cleanup();
-    restaurant.cleanup();
+    ground.cleanup();
+    mountain.cleanup();
+    rocks.cleanup();
+    cow.cleanup();
+    ufo.cleanup();
+    van1.cleanup();
+    van2.cleanup();
+    tablet.cleanup();
+    trees.cleanup();
+    grass.cleanup();
     glUseProgram(0);
     bloom.cleanup();
     skybox.cleanup();
+    glDeleteVertexArrays(1, &emptyVAO);
+    beamShader.cleanup();
+    fireflyShader.cleanup();
     sceneShader.cleanup();
     shadowShader.cleanup();
+    headlightShader.cleanup();
+    glDeleteTextures(1, &headlightMaps);
     glDeleteTextures(1, &whiteTexture);
 	glDeleteTextures(1, &depthMapTexture);
 	glBindFramebuffer(GL_FRAMEBUFFER, 0);
@@ -540,7 +763,8 @@ int main(int argc, const char * argv[]) {
         cleanup();
         return 1;
     }
-    if (!initFBO()) {
+    updateAbduction();
+    if (!initFBO() || !initHeadlightShadows()) {
         std::cerr << "Shadow framebuffer is incomplete" << std::endl;
         cleanup();
         return 1;

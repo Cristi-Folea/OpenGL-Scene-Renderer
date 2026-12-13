@@ -14,30 +14,41 @@
 #define MAX_BIAS_TEXELS 4.0
 #define MIN_SHININESS 1.0
 
-// Faruri in coordonatele locale ale masinii.
-#define HEADLIGHT_OFFSET_X 0.69
-#define HEADLIGHT_HEIGHT 0.75
-#define HEADLIGHT_FRONT_Z 2.67
-#define BEAM_HALF_SIZE vec2(0.32, 0.16)
-#define BEAM_SPREAD vec2(0.37, 0.19)
-#define BEAM_DOWN_SLOPE 0.085
-#define BEAM_INNER_RADIUS 0.35
-#define BEAM_ATTENUATION 0.018
-#define BEAM_INTENSITY 2.5
-#define WARM_LIGHT_COLOR vec3(1.0, 0.82, 0.52)
-#define HEADLIGHT_EMISSION 0.52
-#define HEADLIGHT_TEXTURE_GAIN 2.0
-#define TAILLIGHT_COLOR vec3(1.0, 0.028, 0.008)
-#define TAILLIGHT_EMISSION 0.5
+// Distante in unitati OpenGL.
+#define FOG_START 12.0
+#define FOG_DENSITY 0.0065
+#define GROUND_FOG_HEIGHT 15.0
+#define GROUND_FOG_DENSITY 0.005
+#define FLASH_INNER_COS 0.975
+#define FLASH_OUTER_COS 0.92
+#define FLASH_RANGE 16.0
+#define FLASH_COLOR vec3(2.4, 2.2, 1.8)
 
-// Restaurant in coordonate globale.
-#define ENTRANCE_LIGHT_POSITION vec3(47.4, 2.5, 24.9)
-#define ENTRANCE_INTENSITY 1.8
-#define ENTRANCE_ATTENUATION 0.12
-#define ENTRANCE_EMISSION 0.85
-#define SIGN_MIN_HEIGHT 11.0
-#define SIGN_COLOR vec3(1.0, 0.32, 0.05)
+#define HEADLIGHT_COUNT 4
+#define HEADLIGHT_BIAS 0.05 // Unitati OBJ
+#define HEADLIGHT_MAX_BIAS 0.45
+#define HEADLIGHT_FADE_START 0.8
+#define HEADLIGHT_COLOR vec3(1.0, 0.84, 0.58)
+#define HEADLIGHT_POWER 4.0
+#define HEADLIGHT_RANGE 7.0 // Distanta in unitati OBJ la care intensitatea se injumatateste.
+#define HEADLIGHT_GLOW 2.0
+#define TAILLIGHT_COLOR vec3(1.4, 0.025, 0.008)
+// Dreptunghiuri UV din textura comuna a geamurilor si lampilor.
+#define HEADLIGHT_UV vec4(0.548, 0.705, 0.616, 0.818)
+#define TAILLIGHT_UV vec4(0.507, 0.590, 0.586, 0.700)
 
+// Coordonate locale din modelul exportat.
+#define UFO_CENTER vec3(-8.125, 6.795, 111.127)
+#define SHIP_LIGHT_RANGE 10.0
+#define SHIP_LIGHT_POWER 3.0
+#define BEAM_POWER 12.0
+#define UFO_RING_RADIUS 22.0
+#define UFO_RING_WIDTH 0.65
+#define UFO_PULSE_SPEED 2.5
+#define UFO_MIN_LIGHT 0.25
+#define UFO_COLOR vec3(0.04, 1.25, 1.6)
+
+in vec3 modelPosition;
 in vec3 fNormal;
 in vec4 fPosEye;
 in vec2 fTexCoords;
@@ -71,40 +82,50 @@ uniform vec3 materialDiffuse;
 uniform vec3 materialSpecular;
 uniform vec3 materialEmission;
 uniform float shininess;
-uniform float nightLights;
-uniform mat4 worldToCar;
-uniform bool carLamp;
-uniform bool entrance;
-uniform bool signPanel;
+uniform bool fogEnabled;
+uniform vec3 fogColor;
+uniform bool flashlight;
+uniform float vanLights;
+uniform vec3 headlights[HEADLIGHT_COUNT];
+uniform samplerCubeArrayShadow headlightMaps;
+uniform float headlightFar;
+uniform float sceneScale;
+uniform bool vanGlass;
+uniform mat4 view;
+uniform bool isUfo;
+uniform vec3 shipLight;
+uniform float beamStrength;
+uniform float time;
 
-// Two beams in car coordinates, so the headlights turn with the model.
-float headlight(vec3 position, float x) {
-    vec3 beam = position - vec3(x, HEADLIGHT_HEIGHT, HEADLIGHT_FRONT_Z);
-    if (beam.z <= 0.0) return 0.0;
-    vec2 spread = BEAM_HALF_SIZE + beam.z * BEAM_SPREAD;
-    vec2 offset = (beam.xy + vec2(0.0, beam.z * BEAM_DOWN_SLOPE)) / spread;
-    float cone = 1.0 - smoothstep(BEAM_INNER_RADIUS, 1.0, length(offset));
-    return cone / (1.0 + BEAM_ATTENUATION * beam.z * beam.z);
+bool insideLamp(vec4 bounds) {
+    return all(greaterThanEqual(fTexCoords, bounds.xy)) && all(lessThanEqual(fTexCoords, bounds.zw));
 }
 
-vec3 localLights(vec3 base) {
-    vec3 p = (worldToCar * worldPosition).xyz;
-    vec3 warm = WARM_LIGHT_COLOR;
-    float beams = headlight(p, -HEADLIGHT_OFFSET_X) + headlight(p, HEADLIGHT_OFFSET_X);
-    vec3 light = BEAM_INTENSITY * beams * warm * base;
-    if (carLamp) {
-        if (p.z > 0.0)
-            light += warm * (HEADLIGHT_EMISSION + base * HEADLIGHT_TEXTURE_GAIN);
-        else
-            light += TAILLIGHT_COLOR * (TAILLIGHT_EMISSION + base.r);
-    }
+float pointLight(int index, vec3 normal) {
+    vec3 ray = worldPosition.xyz / sceneScale - headlights[index];
+    float distanceToLight = length(ray);
+    if (distanceToLight >= headlightFar || distanceToLight == 0.0)
+        return 0.0;
 
-    // Entrance and roadside sign in the restaurant model.
-    vec3 delta = worldPosition.xyz - ENTRANCE_LIGHT_POSITION;
-    light += base * warm * ENTRANCE_INTENSITY / (1.0 + ENTRANCE_ATTENUATION * dot(delta, delta));
-    if (entrance) light += warm * ENTRANCE_EMISSION;
-    if (signPanel && worldPosition.y > SIGN_MIN_HEIGHT) light += SIGN_COLOR;
-    return light;
+    float diffuse = max(dot(normal, -normalize(ray)), 0.0);
+    float distanceRatio = distanceToLight / HEADLIGHT_RANGE;
+    float attenuation = 1.0 / (1.0 + distanceRatio * distanceRatio);
+    float fade = 1.0 - smoothstep(HEADLIGHT_FADE_START, 1.0, distanceToLight / headlightFar);
+
+    // Comparam distanta pana la fragment cu primul obstacol vazut de far.
+    float texel = 2.0 * distanceToLight / float(textureSize(headlightMaps, 0).x);
+    float slope = sqrt(max(1.0 - diffuse * diffuse, 0.0)) / max(diffuse, MIN_LIGHT_COS);
+    float bias = clamp(texel * slope, HEADLIGHT_BIAS, HEADLIGHT_MAX_BIAS);
+    float depth = (distanceToLight - bias) / headlightFar;
+    float visibility = texture(headlightMaps, vec4(ray, float(index)), depth);
+    return diffuse * attenuation * fade * visibility;
+}
+
+float fogAmount(float distanceToEye) {
+    float distanceInFog = max(distanceToEye - FOG_START, 0.0);
+    float ground = 1.0 - smoothstep(0.0, GROUND_FOG_HEIGHT, worldPosition.y);
+    float density = FOG_DENSITY + ground * GROUND_FOG_DENSITY;
+    return 1.0 - exp(-density * distanceInFog);
 }
 
 float sampleShadow(int layer, float diffuse)
@@ -141,6 +162,8 @@ void main()
     vec3 emission = materialEmission * texture(emissionTexture, fTexCoords).rgb;
 
     vec3 N = normalize(fNormal);
+    if (!gl_FrontFacing)
+        N = -N;
     vec3 L = normalize(lightDir);
     vec3 V = normalize(-fPosEye.xyz);
     vec3 H = normalize(L + V);
@@ -163,8 +186,43 @@ void main()
     vec3 ambient = ambientColor * materialAmbient * base;
     vec3 direct = diffuse * base + highlight * specular;
     vec3 color = ambient + lightColor * (1.0 - shadow) * direct + emission;
-    if (nightLights > 0.0)
-        color += nightLights * localLights(base);
+    float distanceToEye = length(fPosEye.xyz);
+    if (flashlight) {
+        // In spatiul camerei, centrul fasciculului este pe axa -Z.
+        float cone = smoothstep(FLASH_OUTER_COS, FLASH_INNER_COS, V.z);
+        float distanceRatio = distanceToEye / FLASH_RANGE;
+        color += FLASH_COLOR * base * cone * max(dot(N, V), 0.0) / (1.0 + distanceRatio * distanceRatio);
+    }
+
+    if (vanLights > 0.0) {
+        vec3 worldNormal = transpose(mat3(view)) * N;
+        float light = 0.0;
+        for (int i = 0; i < HEADLIGHT_COUNT; i++)
+            light += pointLight(i, worldNormal);
+        color += vanLights * HEADLIGHT_POWER * HEADLIGHT_COLOR * base * light;
+        if (vanGlass && insideLamp(HEADLIGHT_UV))
+            color += vanLights * HEADLIGHT_COLOR * HEADLIGHT_GLOW;
+        if (vanGlass && insideLamp(TAILLIGHT_UV))
+            color += vanLights * TAILLIGHT_COLOR;
+    }
+
+    // Lumina punctiforma sub nava, in spatiul camerei.
+    vec3 toShip = shipLight - fPosEye.xyz;
+    float lightDistance = length(toShip) / SHIP_LIGHT_RANGE;
+    float attenuation = 1.0 / (1.0 + lightDistance * lightDistance);
+    float facing = max(dot(N, normalize(toShip)), 0.0);
+    float pulse = 0.5 + 0.5 * sin(time * UFO_PULSE_SPEED);
+    float power = SHIP_LIGHT_POWER * (UFO_MIN_LIGHT + pulse) + BEAM_POWER * beamStrength;
+    color += base * UFO_COLOR * power * facing * attenuation;
+
+    if (isUfo) {
+        float radius = length(modelPosition - UFO_CENTER);
+        float ring = 1.0 - smoothstep(0.0, UFO_RING_WIDTH, abs(radius - UFO_RING_RADIUS));
+        color += UFO_COLOR * ring * (UFO_MIN_LIGHT + pulse);
+    }
+
+    if (fogEnabled)
+        color = mix(color, fogColor, fogAmount(distanceToEye));
     if (showCascades)
         color = mix(color, cascadeColors[layer], CASCADE_TINT);
     fColor = vec4(color, 1.0);
