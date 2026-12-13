@@ -3,8 +3,8 @@
 
 namespace gps {
 
-    Mesh::Mesh(std::vector<Vertex> vertices, std::vector<GLuint> indices, Material material)
-        : vertices(std::move(vertices)), indices(std::move(indices)), material(std::move(material)) {
+    Mesh::Mesh(std::vector<Vertex> vertices, Material material)
+        : vertices(std::move(vertices)), material(std::move(material)) {
         setupMesh();
     }
 
@@ -36,7 +36,7 @@ namespace gps {
         }
 
         glBindVertexArray(buffers.VAO);
-        glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(indices.size()), GL_UNSIGNED_INT, nullptr);
+        glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(vertices.size()));
         glBindVertexArray(0);
     }
 
@@ -46,15 +46,11 @@ namespace gps {
 		// Create buffers/arrays
 		glGenVertexArrays(1, &this->buffers.VAO);
 		glGenBuffers(1, &this->buffers.VBO);
-		glGenBuffers(1, &this->buffers.EBO);
 
 		glBindVertexArray(this->buffers.VAO);
 		// Load data into vertex buffers
 		glBindBuffer(GL_ARRAY_BUFFER, this->buffers.VBO);
 		glBufferData(GL_ARRAY_BUFFER, this->vertices.size() * sizeof(Vertex), &this->vertices[0], GL_STATIC_DRAW);
-
-		glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, this->buffers.EBO);
-		glBufferData(GL_ELEMENT_ARRAY_BUFFER, this->indices.size() * sizeof(GLuint), &this->indices[0], GL_STATIC_DRAW);
 
 		// Set the vertex attribute pointers
 		// Vertex Positions

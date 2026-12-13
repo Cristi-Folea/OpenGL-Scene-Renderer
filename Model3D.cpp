@@ -82,18 +82,13 @@ namespace gps {
                 }
             }
 
-            // Each material gets its own mesh and local indices.
+            // Lab 4: varfurile sunt deja in ordinea triunghiurilor, fara indici suplimentari 0, 1, 2, ...
             for (auto& [materialId, vertices] : verticesByMaterial) {
                 Material material;
                 if (materialId >= 0 && materialId < materials.size())
                     material = ReadMaterial(materials[materialId], basePath, fields[materialId]);
 
-                std::vector<GLuint> indices;
-                indices.reserve(vertices.size());
-                for (size_t i = 0; i < vertices.size(); ++i)
-                    indices.push_back(static_cast<GLuint>(i));
-
-                meshes.push_back(Mesh(std::move(vertices), std::move(indices), material));
+                meshes.push_back(Mesh(std::move(vertices), material));
             }
         }
         return true;
@@ -275,10 +270,8 @@ namespace gps {
         for (size_t i = 0; i < meshes.size(); i++) {
 
             GLuint VBO = meshes.at(i).getBuffers().VBO;
-            GLuint EBO = meshes.at(i).getBuffers().EBO;
             GLuint VAO = meshes.at(i).getBuffers().VAO;
             glDeleteBuffers(1, &VBO);
-            glDeleteBuffers(1, &EBO);
             glDeleteVertexArrays(1, &VAO);
         }
         loadedTextures.clear();

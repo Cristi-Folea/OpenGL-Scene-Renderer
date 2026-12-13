@@ -61,17 +61,15 @@ namespace gps {
     struct Buffers {
         GLuint VAO;
         GLuint VBO;
-        GLuint EBO;
     };
 
     class Mesh {
 
     public:
         std::vector<Vertex> vertices;
-        std::vector<GLuint> indices;
         Material material;
 
-        Mesh(std::vector<Vertex> vertices, std::vector<GLuint> indices, Material material);
+        Mesh(std::vector<Vertex> vertices, Material material);
         Buffers getBuffers();
         void Draw(gps::Shader& shader, GLuint whiteTexture, bool depthPass);
 

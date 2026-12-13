@@ -1,12 +1,8 @@
 #version 410 core
 
-#define POSITION_LOCATION 0
-#define NORMAL_LOCATION 1
-#define UV_LOCATION 2
-
-layout(location = POSITION_LOCATION) in vec3 vPosition;
-layout(location = NORMAL_LOCATION) in vec3 vNormal;
-layout(location = UV_LOCATION) in vec2 vTexCoords;
+layout(location = 0) in vec3 vPosition;
+layout(location = 1) in vec3 vNormal;
+layout(location = 2) in vec2 vTexCoords;
 
 out vec3 modelPosition;
 out vec3 fNormal;
