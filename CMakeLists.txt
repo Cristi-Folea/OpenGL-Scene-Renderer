@@ -9,7 +9,7 @@ find_package(GLEW CONFIG REQUIRED)
 
 
 
-add_executable(Proiect_OpenGL main.cpp Shader.cpp stb_image.cpp tiny_obj_loader.cpp Model3D.cpp Mesh.cpp Camera.cpp)
+add_executable(Proiect_OpenGL main.cpp Skybox.cpp Bloom.cpp Shader.cpp stb_image.cpp tiny_obj_loader.cpp Model3D.cpp Mesh.cpp Camera.cpp)
 target_link_libraries(Proiect_OpenGL PRIVATE glm::glm glfw GLEW::GLEW)
 
 

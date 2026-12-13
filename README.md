@@ -14,6 +14,9 @@ Scena conține un Mercedes-Benz, terenul, șoseaua și restaurantul. Modelele su
 - Texturi diffuse și speculare, acolo unde sunt disponibile.
 - Shadow mapping cu depth map generată într-un framebuffer.
 - Vizualizarea celor patru cascade prin culori distincte.
+- Două cubemap-uri încărcate din imagini PNG, cu nori ziua și stele noaptea.
+- Soare și lună procedurale, apus, răsărit și umbre sincronizate cu lumina activă.
+- Faruri, stopuri și iluminare la restaurant, cu efect de bloom noaptea.
 - Comutare între randarea solidă și wireframe.
 - Rotirea modelului și a luminii cu ajutorul tastaturii.
 
@@ -27,10 +30,21 @@ Scena conține un Mercedes-Benz, terenul, șoseaua și restaurantul. Modelele su
 | Left Shift | Mărirea vitezei camerei |
 | Rotița mouse-ului | Zoom in / out |
 | Q / E | Rotirea mașinii |
-| J / L | Rotirea luminii |
+| T | Tranziție zi/noapte în 5 secunde. O nouă apăsare inversează tranziția. |
+| J / L | Rotirea soarelui și a lunii în jurul scenei |
 | I | Comutare solid / wireframe |
 | M | Activează sau dezactivează culorile cascadelor (roșu, verde, albastru și galben, de aproape spre departe) |
 | Esc | Închiderea aplicației |
+
+## Cerul și iluminarea
+
+Soarele și luna se află în direcții opuse. Din poziția inițială, ridică privirea pentru a vedea luna noaptea. Ziua, întoarce-te în direcția opusă pentru a vedea soarele. Poți folosi și tastele J / L pentru a roti cerul luminos față de cameră.
+
+`Skybox.cpp` încarcă șase imagini pentru fiecare cubemap din `textures/skybox/day` și `textures/skybox/night`. Norii și stelele sunt deja în imagini. Camera privește cubul din interior. Păstrăm doar rotația camerei, astfel încât cerul pare mereu la aceeași distanță.
+
+`skybox.vert` trimite direcția către fragment shader și pune cerul la adâncimea maximă. `skybox.frag` combină cele două texturi cu `mix`. Produsul scalar dintre direcția de privire și direcția soarelui se apropie de 1 când privim spre soare. Pentru lună folosim direcția opusă.
+
+Doar lumina direcțională activă generează umbre. Farurile și iluminarea restaurantului sunt calculate separat în `shaderStart.frag`. Pentru bloom, `fullscreen.vert` desenează un dreptunghi din două triunghiuri pe tot ecranul. Efectul se dezactivează în modurile wireframe și de vizualizare a cascadelor.
 
 ## Cum funcționează randarea umbrelor
 

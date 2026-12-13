@@ -24,6 +24,8 @@
 #include <glm/gtc/matrix_inverse.hpp>
 
 #include "Shader.hpp"
+#include "Skybox.hpp"
+#include "Bloom.hpp"
 #include "Model3D.hpp"
 #include "Camera.hpp"
 
@@ -43,6 +45,11 @@ const float TERRAIN_SCALE = 0.5f;
 const float TERRAIN_OFFSET_Y = -5.47f;
 float carAngle = 1.5f;
 float lightAngle = 0.0f;
+gps::Skybox skybox;
+gps::Bloom bloom;
+bool isNight = false;
+float nightFactor = 0.0f;
+const float TRANSITION_SECONDS = 5.0f;
 
 // RENDERER:
 bool wireframeMode = false;
@@ -142,7 +149,10 @@ void keyboardCallback(GLFWwindow* window, int key, int scancode, int action, int
 	if (key == GLFW_KEY_ESCAPE && action == GLFW_PRESS)
 		glfwSetWindowShouldClose(window, GL_TRUE);
 
-	if (key == GLFW_KEY_M && action == GLFW_PRESS)
+	if (key == GLFW_KEY_T && action == GLFW_PRESS)
+        isNight = !isNight;
+
+    if (key == GLFW_KEY_M && action == GLFW_PRESS)
         showCascades = !showCascades;
 
     if (key == GLFW_KEY_I && action == GLFW_PRESS)
@@ -316,7 +326,6 @@ void initShaders() {
     sceneShader.setInt("specularTexture", 1);
     sceneShader.setInt("emissionTexture", 2);
     sceneShader.setInt("shadowMap", 3);
-    sceneShader.setVec3("lightColor", glm::vec3(1.0f));
     sceneShader.setFloatArray("cascadeEnd[0]", cascadeEnd, CASCADE_COUNT);
 }
 
@@ -378,10 +387,12 @@ void drawObject(gps::Model3D& object, gps::Shader& shader, const glm::mat4& mode
     object.Draw(shader, whiteTexture, depthPass);
 }
 
+glm::mat4 getCarModel() {
+    return glm::rotate(glm::mat4(1.0f), glm::radians(carAngle), glm::vec3(0, 1, 0));
+}
+
 void drawObjects(gps::Shader& shader, bool depthPass) {
-    glm::mat4 carModel(1.0f);
-    carModel = glm::rotate(carModel, glm::radians(carAngle), glm::vec3(0, 1, 0));
-    drawObject(car, shader, carModel, depthPass);
+    drawObject(car, shader, getCarModel(), depthPass);
 
     // Keep the road level with the tires and the restaurant aligned with the terrain.
     glm::mat4 environment(1.0f);
@@ -415,6 +426,20 @@ void renderMainPass(const glm::vec3& direction) {
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
     sceneShader.useShaderProgram();
+    // Fade direct light near the horizon before switching the shadow direction.
+    float strength = glm::smoothstep(0.0f, 0.24f, direction.y);
+    float daylight = glm::smoothstep(0.0f, 0.5f, direction.y);
+    glm::vec3 lightColor = glm::mix(glm::vec3(1.0f, 0.32f, 0.09f),
+                                   glm::vec3(1.0f, 0.96f, 0.86f), daylight);
+    if (nightFactor > 0.5f)
+        lightColor = glm::vec3(0.09f, 0.14f, 0.25f);
+
+    glm::vec3 ambient = glm::mix(glm::vec3(0.21f, 0.22f, 0.25f),
+                                glm::vec3(0.023f, 0.036f, 0.072f), nightFactor);
+    sceneShader.setFloat("nightLights", glm::smoothstep(0.35f, 0.68f, nightFactor));
+    sceneShader.setMat4("worldToCar", glm::inverse(getCarModel()));
+    sceneShader.setVec3("ambientColor", ambient);
+    sceneShader.setVec3("lightColor", lightColor * strength);
     sceneShader.setMat4("view", view);
     sceneShader.setVec3("lightDir", glm::mat3(view) * direction);
     sceneShader.setMat4Array("lightMatrices[0]", lightMatrices, CASCADE_COUNT);
@@ -426,13 +451,36 @@ void renderMainPass(const glm::vec3& direction) {
     drawObjects(sceneShader, false);
 }
 
+void updateDayNight() {
+    float step = deltaTime / TRANSITION_SECONDS;
+    if (isNight)
+        nightFactor += step;
+    else
+        nightFactor -= step;
+    nightFactor = glm::clamp(nightFactor, 0.0f, 1.0f);
+}
+
+glm::vec3 getSunDirection() {
+    float elevation = glm::radians(35.0f - 70.0f * nightFactor);
+    float angle = glm::radians(lightAngle);
+    return glm::vec3(glm::sin(angle) * glm::cos(elevation),
+                     glm::sin(elevation),
+                     glm::cos(angle) * glm::cos(elevation));
+}
+
 void renderScene() {
     view = camera.getViewMatrix();
-    glm::mat4 rotation = glm::rotate(glm::mat4(1.0f), glm::radians(lightAngle), glm::vec3(0, 1, 0));
-    glm::vec3 direction = glm::mat3(rotation) * glm::vec3(0, 1, 1);
+    updateDayNight();
+    glm::vec3 sun = getSunDirection();
+    glm::vec3 direction = sun;
+    if (sun.y < 0.0f)
+        direction = -sun;
 
     renderShadowPass(direction);
     renderMainPass(direction);
+    skybox.draw(view, projection, sun, nightFactor);
+    if (!showCascades && !wireframeMode)
+        bloom.draw(retina_width, retina_height, 0.58f * glm::smoothstep(0.45f, 0.85f, nightFactor));
 }
 
 void cleanup() {
@@ -440,6 +488,8 @@ void cleanup() {
     terrain.cleanup();
     restaurant.cleanup();
     glUseProgram(0);
+    bloom.cleanup();
+    skybox.cleanup();
     sceneShader.cleanup();
     shadowShader.cleanup();
     glDeleteTextures(1, &whiteTexture);
@@ -465,6 +515,12 @@ int main(int argc, const char * argv[]) {
     }
 	initShaders();
 	updateProjection();
+    bloom.init();
+    if (!skybox.init()) {
+        std::cerr << "Could not load skybox textures" << std::endl;
+        cleanup();
+        return 1;
+    }
     if (!initFBO()) {
         std::cerr << "Shadow framebuffer is incomplete" << std::endl;
         cleanup();
@@ -473,6 +529,7 @@ int main(int argc, const char * argv[]) {
 
 	glCheckError();
 
+	lastFrame = glfwGetTime();
 	while (!glfwWindowShouldClose(glWindow)) {
 		float currentFrame = glfwGetTime();
 		deltaTime = currentFrame - lastFrame;

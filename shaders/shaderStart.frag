@@ -7,6 +7,7 @@ in vec4 worldPosition;
 out vec4 fColor;
 
 //lighting
+uniform vec3 ambientColor;
 uniform	vec3 lightDir;
 uniform	vec3 lightColor;
 
@@ -30,6 +31,41 @@ uniform vec3 materialDiffuse;
 uniform vec3 materialSpecular;
 uniform vec3 materialEmission;
 uniform float shininess;
+uniform float nightLights;
+uniform mat4 worldToCar;
+uniform bool carLamp;
+uniform bool entrance;
+uniform bool signPanel;
+
+// Two beams in car coordinates, so the headlights turn with the model.
+float headlight(vec3 position, float x) {
+    vec3 beam = position - vec3(x, 0.75, 2.67);
+    if (beam.z <= 0.0) return 0.0;
+    vec2 spread = vec2(0.32, 0.16) + beam.z * vec2(0.37, 0.19);
+    vec2 offset = (beam.xy + vec2(0.0, beam.z * 0.085)) / spread;
+    float cone = 1.0 - smoothstep(0.35, 1.0, length(offset));
+    return cone / (1.0 + 0.018 * beam.z * beam.z);
+}
+
+vec3 localLights(vec3 base) {
+    vec3 p = (worldToCar * worldPosition).xyz;
+    vec3 warm = vec3(1.0, 0.82, 0.52);
+    float beams = headlight(p, -0.69) + headlight(p, 0.69);
+    vec3 light = 2.5 * beams * warm * base;
+    if (carLamp) {
+        if (p.z > 0.0)
+            light += warm * (0.52 + base * 2.0);
+        else
+            light += vec3(1.0, 0.028, 0.008) * (0.5 + base.r);
+    }
+
+    // Entrance and roadside sign in the restaurant model.
+    vec3 delta = worldPosition.xyz - vec3(47.4, 2.5, 24.9);
+    light += base * warm * 1.8 / (1.0 + 0.12 * dot(delta, delta));
+    if (entrance) light += warm * 0.85;
+    if (signPanel && worldPosition.y > 11.0) light += vec3(1.0, 0.32, 0.05);
+    return light;
+}
 
 float sampleShadow(int layer, float diffuse)
 {
@@ -83,9 +119,11 @@ void main()
         shadow = mix(shadow, sampleShadow(layer + 1, diffuse), blend);
     }
 
-    vec3 ambient = 0.2 * materialAmbient * base;
+    vec3 ambient = ambientColor * materialAmbient * base;
     vec3 direct = diffuse * base + highlight * specular;
-    vec3 color = lightColor * (ambient + (1.0 - shadow) * direct) + emission;
+    vec3 color = ambient + lightColor * (1.0 - shadow) * direct + emission;
+    if (nightLights > 0.0)
+        color += nightLights * localLights(base);
     if (showCascades)
         color = mix(color, cascadeColors[layer], 0.15);
     fColor = vec4(color, 1.0);

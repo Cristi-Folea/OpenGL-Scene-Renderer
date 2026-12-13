@@ -31,6 +31,9 @@ namespace gps {
             shader.setVec3("materialSpecular", material.specular);
             shader.setVec3("materialEmission", material.emission);
             shader.setFloat("shininess", material.shininess);
+            shader.setBool("carLamp", material.name == "Lights_Body" || material.name == "Lights");
+            shader.setBool("entrance", material.name == "Material.056");
+            shader.setBool("signPanel", material.name == "Material.061");
             glActiveTexture(GL_TEXTURE0);
         }
 
