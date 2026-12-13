@@ -127,19 +127,19 @@ namespace gps {
     Vertex Model3D::ReadVertex(const tinyobj::attrib_t& attrib, const tinyobj::index_t& index) {
         Vertex vertex;
         const auto& positions = attrib.vertices;
-        int pos = 3 * index.vertex_index;
+        int pos = POSITION_COMPONENTS * index.vertex_index;
         vertex.Position = glm::vec3(positions[pos], positions[pos + 1], positions[pos + 2]);
 
         vertex.Normal = glm::vec3(0, 1, 0);
         if (index.normal_index >= 0) {
             const auto& normals = attrib.normals;
-            int n = 3 * index.normal_index;
+            int n = NORMAL_COMPONENTS * index.normal_index;
             vertex.Normal = glm::vec3(normals[n], normals[n + 1], normals[n + 2]);
         }
 
         vertex.TexCoords = glm::vec2(0);
         if (index.texcoord_index >= 0) {
-            int uv = 2 * index.texcoord_index;
+            int uv = UV_COMPONENTS * index.texcoord_index;
             vertex.TexCoords = glm::vec2(attrib.texcoords[uv], attrib.texcoords[uv + 1]);
         }
 
@@ -202,7 +202,7 @@ namespace gps {
 	GLuint Model3D::ReadTextureFromFile(const char* file_name, bool srgb) {
 
 		int x, y, n;
-		int force_channels = 4;
+		const int force_channels = STBI_rgb_alpha;
 		unsigned char* image_data = stbi_load(file_name, &x, &y, &n, force_channels);
 
 		if (!image_data) {
@@ -216,7 +216,7 @@ namespace gps {
 			);
 		}
 
-		int width_in_bytes = x * 4;
+		int width_in_bytes = x * force_channels;
 		unsigned char *top = NULL;
 		unsigned char *bottom = NULL;
 		unsigned char temp = 0;

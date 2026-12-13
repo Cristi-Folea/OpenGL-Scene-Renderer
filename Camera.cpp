@@ -4,7 +4,6 @@ namespace gps {
 
     //Camera constructor
     Camera::Camera(glm::vec3 cameraPosition, glm::vec3 cameraTarget, glm::vec3 cameraUp) {
-        //TODO
         this->cameraPosition = cameraPosition;
         this->cameraTarget = cameraTarget;
         this->cameraUpDirection = cameraUp;
@@ -61,11 +60,11 @@ namespace gps {
         yaw += xoffset;
         pitch += yoffset;
 
-        if (pitch > 89.0f) {
-            pitch = 89.0f;
+        if (pitch > MAX_PITCH_DEGREES) {
+            pitch = MAX_PITCH_DEGREES;
         }
-        if (pitch < -89.0f) {
-            pitch = -89.0f;
+        if (pitch < -MAX_PITCH_DEGREES) {
+            pitch = -MAX_PITCH_DEGREES;
         }
 
         glm::vec3 direction;

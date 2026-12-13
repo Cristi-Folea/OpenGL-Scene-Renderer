@@ -6,6 +6,20 @@
 #include <glm/glm.hpp>
 #include <glm/gtx/transform.hpp>
 
+// Camera: unghiuri in grade, distante in unitatile scenei
+#define CAMERA_START_POSITION glm::vec3(0.0f, 2.0f, 5.5f)
+#define CAMERA_START_TARGET glm::vec3(0.0f)
+#define INITIAL_CAMERA_SPEED 100.0f
+#define SPRINT_MULTIPLIER 2.0f
+#define CAMERA_INERTIA 8.0f
+#define MOUSE_SENSITIVITY 0.05f
+#define MAX_PITCH_DEGREES 89.0f
+#define INITIAL_FOV 45.0f
+#define MIN_FOV 1.0f
+#define MAX_FOV 90.0f
+#define NEAR_PLANE 0.1f
+#define FAR_PLANE 1000.0f
+
 namespace gps {
     
     enum MOVE_DIRECTION {MOVE_FORWARD, MOVE_BACKWARD, MOVE_RIGHT, MOVE_LEFT, MOVE_UP, MOVE_DOWN};
@@ -40,7 +54,7 @@ namespace gps {
         glm::vec3 velocity{0.0f};
         glm::vec3 movementInput{0.0f};
         float targetSpeed = 0.0f;
-        float inertia = 8.0f;
+        float inertia = CAMERA_INERTIA;
     };    
 }
 

@@ -20,6 +20,21 @@ Scena conține un Mercedes-Benz, terenul, șoseaua și restaurantul. Modelele su
 - Comutare între randarea solidă și wireframe.
 - Rotirea modelului și a luminii cu ajutorul tastaturii.
 
+## Unde modific setările
+
+| Fișier | Exemple de setări |
+|---|---|
+| `Bloom.hpp` | `BLOOM_INTENSITY`, `BLOOM_START`, `BLOOM_FULL`, `BLOOM_DOWNSAMPLE` |
+| `Camera.hpp` | Viteza, sensibilitatea, câmpul vizual și limitele de vizibilitate |
+| `Skybox.hpp` | Durata tranziției, poziția soarelui și culorile luminii |
+| `Mesh.hpp` | Materialele implicite, pragul de transparență și formatul vertecșilor |
+| `main.cpp` | Fereastra, transformările scenei și umbrele în cascade |
+| `shaders/bloom.frag` | Pragurile de luminozitate, nivelurile mipmap și ponderile haloului |
+| `shaders/skybox.frag` | Culoarea apusului, dimensiunea și strălucirea soarelui și a lunii |
+| `shaders/shaderStart.frag` | Farurile, restaurantul, filtrarea PCF, bias-ul și culorile cascadelor |
+
+După modificarea unei setări C++, recompilează proiectul. Pentru modificări GLSL, repornește aplicația. Păstrează sincronizate `CASCADE_COUNT` și locațiile atributelor de vertex între C++ și GLSL.
+
 ## Controale
 
 | Control | Acțiune |

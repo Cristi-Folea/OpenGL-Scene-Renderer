@@ -22,10 +22,10 @@ namespace gps {
 
     void Mesh::Draw(gps::Shader& shader, GLuint whiteTexture, bool depthPass) {
         // Alpha from the diffuse texture is used in both passes.
-        bindTexture(0, material.diffuseMap, whiteTexture);
+        bindTexture(DIFFUSE_TEXTURE_UNIT, material.diffuseMap, whiteTexture);
         if (!depthPass) {
-            bindTexture(1, material.specularMap, whiteTexture);
-            bindTexture(2, material.emissionMap, whiteTexture);
+            bindTexture(SPECULAR_TEXTURE_UNIT, material.specularMap, whiteTexture);
+            bindTexture(EMISSION_TEXTURE_UNIT, material.emissionMap, whiteTexture);
             shader.setVec3("materialDiffuse", material.diffuse);
             shader.setVec3("materialAmbient", material.ambient);
             shader.setVec3("materialSpecular", material.specular);
@@ -60,14 +60,14 @@ namespace gps {
 
 		// Set the vertex attribute pointers
 		// Vertex Positions
-		glEnableVertexAttribArray(0);
-		glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), (GLvoid*)0);
+		glEnableVertexAttribArray(POSITION_LOCATION);
+		glVertexAttribPointer(POSITION_LOCATION, POSITION_COMPONENTS, GL_FLOAT, GL_FALSE, sizeof(Vertex), (GLvoid*)0);
 		// Vertex Normals
-		glEnableVertexAttribArray(1);
-		glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), (GLvoid*)offsetof(Vertex, Normal));
+		glEnableVertexAttribArray(NORMAL_LOCATION);
+		glVertexAttribPointer(NORMAL_LOCATION, NORMAL_COMPONENTS, GL_FLOAT, GL_FALSE, sizeof(Vertex), (GLvoid*)offsetof(Vertex, Normal));
 		// Vertex Texture Coords
-		glEnableVertexAttribArray(2);
-		glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex), (GLvoid*)offsetof(Vertex, TexCoords));
+		glEnableVertexAttribArray(UV_LOCATION);
+		glVertexAttribPointer(UV_LOCATION, UV_COMPONENTS, GL_FLOAT, GL_FALSE, sizeof(Vertex), (GLvoid*)offsetof(Vertex, TexCoords));
 
 		glBindVertexArray(0);
 	}

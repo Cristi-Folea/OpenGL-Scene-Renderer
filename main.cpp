@@ -31,37 +31,49 @@
 
 #include <iostream>
 
+// Fereastra si randare
+#define INITIAL_WINDOW_WIDTH 800
+#define INITIAL_WINDOW_HEIGHT 600
+#define OPENGL_MAJOR_VERSION 4
+#define OPENGL_MINOR_VERSION 1
+#define MSAA_SAMPLES 4
+#define VSYNC_INTERVAL 1
+#define BACKGROUND_GRAY 0.3f
+
 // WINDOW:
-int glWindowWidth = 800;
-int glWindowHeight = 600;
+int glWindowWidth = INITIAL_WINDOW_WIDTH;
+int glWindowHeight = INITIAL_WINDOW_HEIGHT;
 int retina_width, retina_height;
 GLFWwindow* glWindow = NULL;
 
 glm::mat4 view;
 glm::mat4 projection;
-const float NEAR_PLANE = 0.1f;
-const float FAR_PLANE = 1000.0f;
-const float TERRAIN_SCALE = 0.5f;
-const float TERRAIN_OFFSET_Y = -5.47f;
-float carAngle = 1.5f;
-float lightAngle = 0.0f;
+
+// Scena si rotatie (grade pe cadru)
+#define TERRAIN_SCALE 0.5f
+#define TERRAIN_OFFSET_Y (-5.47f)
+#define INITIAL_CAR_ANGLE 1.5f
+#define INITIAL_LIGHT_ANGLE 0.0f
+#define CAR_ROTATION_STEP 1.0f
+#define LIGHT_ROTATION_STEP 1.0f
+
+float carAngle = INITIAL_CAR_ANGLE;
+float lightAngle = INITIAL_LIGHT_ANGLE;
 gps::Skybox skybox;
 gps::Bloom bloom;
 bool isNight = false;
 float nightFactor = 0.0f;
-const float TRANSITION_SECONDS = 5.0f;
 
 // RENDERER:
 bool wireframeMode = false;
 
 // CAMERA:
 gps::Camera camera(
-				glm::vec3(0.0f, 2.0f, 5.5f),
-				glm::vec3(0.0f, 0.0f, 0.0f),
+				CAMERA_START_POSITION,
+				CAMERA_START_TARGET,
 				glm::vec3(0.0f, 1.0f, 0.0f));
-const float INITIAL_CAMERA_SPEED = 100.0f;
 float cameraSpeed = INITIAL_CAMERA_SPEED;
-float fov = 45.0f;
+float fov = INITIAL_FOV;
 
 // TIMP:
 float deltaTime = 0.0f;
@@ -74,19 +86,24 @@ float lastY = glWindowHeight / 2.0f;
 bool firstMouse = true;
 
 // KEYBOARD:
-bool pressedKeys[1024];
+bool pressedKeys[GLFW_KEY_LAST + 1];
 
 // SHADERS:
 gps::Shader sceneShader;
 gps::Shader shadowShader;
 
-// SHADOWS:
+// Umbre: rezolutia unei fete si distantele pana la sfarsitul cascadelor
+#define SHADOW_MAP_SIZE 2048
+#define CASCADE_COUNT 4          // Acelasi numar in shaderStart.frag.
+#define CASCADE_NEAR_END 15.0f
+#define CASCADE_MIDDLE_END 60.0f
+#define CASCADE_FAR_END 250.0f
+#define CASCADE_BLEND_START 0.9f   // Ultimele 10% se suprapun.
+#define SHADOW_TEXTURE_UNIT 3
+
 GLuint shadowMapFBO; // buffer de shadow maps
 GLuint depthMapTexture; // textura pentru shadow maps
-const unsigned int SHADOW_WIDTH = 2048;
-const unsigned int SHADOW_HEIGHT = 2048;
-const int CASCADE_COUNT = 4;
-const float cascadeEnd[CASCADE_COUNT] = {15.0f, 60.0f, 250.0f, FAR_PLANE};
+const float cascadeEnd[CASCADE_COUNT] = {CASCADE_NEAR_END, CASCADE_MIDDLE_END, CASCADE_FAR_END, FAR_PLANE};
 glm::mat4 lightMatrices[CASCADE_COUNT]; // matricile de lumini pentru fiecare cascada
 float depthPerTexel[CASCADE_COUNT];
 bool showCascades = false;
@@ -159,12 +176,12 @@ void keyboardCallback(GLFWwindow* window, int key, int scancode, int action, int
 		wireframeMode = !wireframeMode;
 	if (key == GLFW_KEY_LEFT_SHIFT) {
 		if (action == GLFW_PRESS)
-			cameraSpeed = 2 * INITIAL_CAMERA_SPEED;
+			cameraSpeed = SPRINT_MULTIPLIER * INITIAL_CAMERA_SPEED;
 		else
 			cameraSpeed = INITIAL_CAMERA_SPEED;
 	}
 
-	if (key >= 0 && key < 1024)
+	if (key >= 0 && key <= GLFW_KEY_LAST)
 	{
 		if (action == GLFW_PRESS)
 			pressedKeys[key] = true;
@@ -187,35 +204,34 @@ void mouseCallback(GLFWwindow* window, double xpos, double ypos) {
 	lastX = xpos;
 	lastY = ypos;
 
-	const float sensitivity = 0.05f;
-	xoffset *= sensitivity;
-	yoffset *= sensitivity;
+	xoffset *= MOUSE_SENSITIVITY;
+	yoffset *= MOUSE_SENSITIVITY;
 
 	camera.rotate(xoffset,yoffset);
 
 }
 
 void scrollCallback(GLFWwindow* window, double xoffset, double yoffset) {
-    fov = glm::clamp(fov - (float)yoffset, 1.0f, 90.0f);
+    fov = glm::clamp(fov - (float)yoffset, MIN_FOV, MAX_FOV);
     updateProjection();
 }
 
 void processMovement()
 {
 	if (pressedKeys[GLFW_KEY_Q]) {
-		carAngle -= 1.0f;
+		carAngle -= CAR_ROTATION_STEP;
 	}
 
 	if (pressedKeys[GLFW_KEY_E]) {
-		carAngle += 1.0f;
+		carAngle += CAR_ROTATION_STEP;
 	}
 
 	if (pressedKeys[GLFW_KEY_J]) {
-		lightAngle -= 1.0f;
+		lightAngle -= LIGHT_ROTATION_STEP;
 	}
 
 	if (pressedKeys[GLFW_KEY_L]) {
-		lightAngle += 1.0f;
+		lightAngle += LIGHT_ROTATION_STEP;
 	}
 
 	if (pressedKeys[GLFW_KEY_W]) {
@@ -250,8 +266,8 @@ bool initOpenGLWindow()
 		return false;
 	}
 
-	glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 4);
-	glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 1);
+	glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, OPENGL_MAJOR_VERSION);
+	glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, OPENGL_MINOR_VERSION);
 	glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GL_TRUE);
 	glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
 
@@ -263,7 +279,7 @@ bool initOpenGLWindow()
     glfwWindowHint(GLFW_SRGB_CAPABLE, GLFW_TRUE);
 
     //for antialising
-    glfwWindowHint(GLFW_SAMPLES, 4);
+    glfwWindowHint(GLFW_SAMPLES, MSAA_SAMPLES);
 
 	glWindow = glfwCreateWindow(glWindowWidth, glWindowHeight, "OpenGL Shader Example", NULL, NULL);
 	if (!glWindow) {
@@ -280,7 +296,7 @@ bool initOpenGLWindow()
 	glfwSetFramebufferSizeCallback(glWindow, frameBufferResizeCallback);
 	glfwMakeContextCurrent(glWindow);
 
-	glfwSwapInterval(1);
+	glfwSwapInterval(VSYNC_INTERVAL);
 
 #if not defined (__APPLE__)
     // start GLEW extension handler
@@ -302,7 +318,7 @@ bool initOpenGLWindow()
 
 void initOpenGLState()
 {
-	glClearColor(0.3f, 0.3f, 0.3f, 1.0f);
+	glClearColor(BACKGROUND_GRAY, BACKGROUND_GRAY, BACKGROUND_GRAY, 1.0f);
 	glViewport(0, 0, retina_width, retina_height);
 
 	glEnable(GL_DEPTH_TEST); // enable depth-testing
@@ -319,13 +335,16 @@ void initShaders() {
     shadowShader.loadShader(SHADERS_PATH "depthMap.vert", SHADERS_PATH "depthMap.frag");
 
     shadowShader.useShaderProgram();
-    shadowShader.setInt("diffuseTexture", 0);
+    shadowShader.setFloat("alphaCutoff", ALPHA_CUTOFF);
+    shadowShader.setInt("diffuseTexture", DIFFUSE_TEXTURE_UNIT);
 
     sceneShader.useShaderProgram();
-    sceneShader.setInt("diffuseTexture", 0);
-    sceneShader.setInt("specularTexture", 1);
-    sceneShader.setInt("emissionTexture", 2);
-    sceneShader.setInt("shadowMap", 3);
+    sceneShader.setFloat("alphaCutoff", ALPHA_CUTOFF);
+    sceneShader.setFloat("cascadeBlendStart", CASCADE_BLEND_START);
+    sceneShader.setInt("diffuseTexture", DIFFUSE_TEXTURE_UNIT);
+    sceneShader.setInt("specularTexture", SPECULAR_TEXTURE_UNIT);
+    sceneShader.setInt("emissionTexture", EMISSION_TEXTURE_UNIT);
+    sceneShader.setInt("shadowMap", SHADOW_TEXTURE_UNIT);
     sceneShader.setFloatArray("cascadeEnd[0]", cascadeEnd, CASCADE_COUNT);
 }
 
@@ -333,7 +352,7 @@ bool initFBO() {
     // Each layer stores the depth map for one camera range.
     glGenTextures(1, &depthMapTexture);
     glBindTexture(GL_TEXTURE_2D_ARRAY, depthMapTexture);
-    glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_DEPTH_COMPONENT, SHADOW_WIDTH, SHADOW_HEIGHT,
+    glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_DEPTH_COMPONENT, SHADOW_MAP_SIZE, SHADOW_MAP_SIZE,
                  CASCADE_COUNT, 0, GL_DEPTH_COMPONENT, GL_FLOAT, nullptr);
     glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
@@ -358,7 +377,7 @@ void updateCascade(int i, const glm::mat4& lightView, const glm::mat4& cameraToL
 
     float start = NEAR_PLANE;
     if (i > 0)
-        start = cascadeEnd[i - 1] * 0.9f;
+        start = cascadeEnd[i - 1] * CASCADE_BLEND_START;
     float end = cascadeEnd[i];
     float middle = (start + end) / 2.0f;
 
@@ -368,7 +387,7 @@ void updateCascade(int i, const glm::mat4& lightView, const glm::mat4& cameraToL
     float radius = glm::length(glm::vec3(halfWidth, halfHeight, end - middle));
 
     glm::vec4 center = cameraToLight * glm::vec4(0, 0, -middle, 1);
-    float texel = 2.0f * radius / SHADOW_WIDTH;
+    float texel = 2.0f * radius / SHADOW_MAP_SIZE;
     float nearPlane = -center.z - radius;
     float farPlane = -center.z + radius;
     depthPerTexel[i] = texel / (farPlane - nearPlane);
@@ -408,7 +427,7 @@ void renderShadowPass(const glm::vec3& direction) {
 
     glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
     shadowShader.useShaderProgram();
-    glViewport(0, 0, SHADOW_WIDTH, SHADOW_HEIGHT);
+    glViewport(0, 0, SHADOW_MAP_SIZE, SHADOW_MAP_SIZE);
     glBindFramebuffer(GL_FRAMEBUFFER, shadowMapFBO);
     for (int i = 0; i < CASCADE_COUNT; i++) {
         updateCascade(i, lightView, cameraToLight);
@@ -427,16 +446,14 @@ void renderMainPass(const glm::vec3& direction) {
 
     sceneShader.useShaderProgram();
     // Fade direct light near the horizon before switching the shadow direction.
-    float strength = glm::smoothstep(0.0f, 0.24f, direction.y);
-    float daylight = glm::smoothstep(0.0f, 0.5f, direction.y);
-    glm::vec3 lightColor = glm::mix(glm::vec3(1.0f, 0.32f, 0.09f),
-                                   glm::vec3(1.0f, 0.96f, 0.86f), daylight);
-    if (nightFactor > 0.5f)
-        lightColor = glm::vec3(0.09f, 0.14f, 0.25f);
+    float strength = glm::smoothstep(0.0f, FULL_LIGHT_HEIGHT, direction.y);
+    float daylight = glm::smoothstep(0.0f, DAY_COLOR_HEIGHT, direction.y);
+    glm::vec3 lightColor = glm::mix(SUNSET_LIGHT_COLOR, SUNLIGHT_COLOR, daylight);
+    if (nightFactor > HORIZON_NIGHT_FACTOR)
+        lightColor = MOONLIGHT_COLOR;
 
-    glm::vec3 ambient = glm::mix(glm::vec3(0.21f, 0.22f, 0.25f),
-                                glm::vec3(0.023f, 0.036f, 0.072f), nightFactor);
-    sceneShader.setFloat("nightLights", glm::smoothstep(0.35f, 0.68f, nightFactor));
+    glm::vec3 ambient = glm::mix(DAY_AMBIENT_COLOR, NIGHT_AMBIENT_COLOR, nightFactor);
+    sceneShader.setFloat("nightLights", glm::smoothstep(NIGHT_LIGHTS_START, NIGHT_LIGHTS_FULL, nightFactor));
     sceneShader.setMat4("worldToCar", glm::inverse(getCarModel()));
     sceneShader.setVec3("ambientColor", ambient);
     sceneShader.setVec3("lightColor", lightColor * strength);
@@ -446,7 +463,7 @@ void renderMainPass(const glm::vec3& direction) {
     sceneShader.setFloatArray("depthPerTexel[0]", depthPerTexel, CASCADE_COUNT);
     sceneShader.setBool("showCascades", showCascades);
 
-    glActiveTexture(GL_TEXTURE3);
+    glActiveTexture(GL_TEXTURE0 + SHADOW_TEXTURE_UNIT);
     glBindTexture(GL_TEXTURE_2D_ARRAY, depthMapTexture);
     drawObjects(sceneShader, false);
 }
@@ -461,7 +478,7 @@ void updateDayNight() {
 }
 
 glm::vec3 getSunDirection() {
-    float elevation = glm::radians(35.0f - 70.0f * nightFactor);
+    float elevation = glm::radians(SUN_ELEVATION_DEGREES - SUN_TRAVEL_DEGREES * nightFactor);
     float angle = glm::radians(lightAngle);
     return glm::vec3(glm::sin(angle) * glm::cos(elevation),
                      glm::sin(elevation),
@@ -479,8 +496,10 @@ void renderScene() {
     renderShadowPass(direction);
     renderMainPass(direction);
     skybox.draw(view, projection, sun, nightFactor);
-    if (!showCascades && !wireframeMode)
-        bloom.draw(retina_width, retina_height, 0.58f * glm::smoothstep(0.45f, 0.85f, nightFactor));
+    if (!showCascades && !wireframeMode) {
+        float bloomFactor = glm::smoothstep(BLOOM_START, BLOOM_FULL, nightFactor);
+        bloom.draw(retina_width, retina_height, BLOOM_INTENSITY * bloomFactor);
+    }
 }
 
 void cleanup() {

@@ -9,6 +9,8 @@
 #include "Shader.hpp"
 #include <glm/gtc/type_ptr.hpp>
 
+#define SHADER_LOG_SIZE 512
+
 namespace gps {
     std::string Shader::readShaderFile(std::string fileName) {
 
@@ -34,14 +36,14 @@ namespace gps {
     void Shader::shaderCompileLog(GLuint shaderId) {
 
         GLint success;
-        GLchar infoLog[512];
+        GLchar infoLog[SHADER_LOG_SIZE];
         
         //check compilation info
         glGetShaderiv(shaderId, GL_COMPILE_STATUS, &success);
 
         if(!success) {
 
-            glGetShaderInfoLog(shaderId, 512, NULL, infoLog);
+            glGetShaderInfoLog(shaderId, SHADER_LOG_SIZE, NULL, infoLog);
             std::cout << "Shader compilation error\n" << infoLog << std::endl;
         }
     }
@@ -49,12 +51,12 @@ namespace gps {
     void Shader::shaderLinkLog(GLuint shaderProgramId) {
 
         GLint success;
-        GLchar infoLog[512];
+        GLchar infoLog[SHADER_LOG_SIZE];
         
         //check linking info
         glGetProgramiv(shaderProgramId, GL_LINK_STATUS, &success);
         if(!success) {
-            glGetProgramInfoLog(shaderProgram, 512, NULL, infoLog);
+            glGetProgramInfoLog(shaderProgram, SHADER_LOG_SIZE, NULL, infoLog);
             std::cout << "Shader linking error\n" << infoLog << std::endl;
         }
     }
