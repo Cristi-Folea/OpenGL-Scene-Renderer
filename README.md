@@ -17,7 +17,7 @@ Scena conține un Mercedes-Benz, terenul, șoseaua și restaurantul. Modelele su
 - Două cubemap-uri încărcate din imagini PNG, cu nori ziua și stele noaptea.
 - Soare și lună procedurale, apus, răsărit și umbre sincronizate cu lumina activă.
 - Faruri, stopuri și iluminare la restaurant, cu efect de bloom noaptea.
-- Comutare între randarea solidă și wireframe.
+- Randare solidă cu normale interpolate (smooth) sau cu o normală pe triunghi (flat) și mod wireframe.
 - Rotirea modelului și a luminii cu ajutorul tastaturii.
 
 ## Unde modific setările
@@ -47,7 +47,7 @@ După modificarea unei setări C++, recompilează proiectul. Pentru modificări 
 | Q / E | Rotirea mașinii |
 | T | Tranziție zi/noapte în 5 secunde. O nouă apăsare inversează tranziția. |
 | J / L | Rotirea soarelui și a lunii în jurul scenei |
-| I | Comutare solid / wireframe |
+| I | Solid (smooth) → wireframe → poligonal (flat) → solid (smooth) |
 | M | Activează sau dezactivează culorile cascadelor (roșu, verde, albastru și galben, de aproape spre departe) |
 | Esc | Închiderea aplicației |
 

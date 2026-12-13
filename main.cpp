@@ -91,7 +91,8 @@ bool isNight = false;
 float nightFactor = 0.0f;
 
 // RENDERER:
-bool wireframeMode = false;
+enum class RenderMode { Smooth, Wireframe, Flat };
+RenderMode renderMode = RenderMode::Smooth;
 
 // CAMERA:
 gps::Camera camera(
@@ -236,8 +237,13 @@ void keyboardCallback(GLFWwindow* window, int key, int scancode, int action, int
     if (key == GLFW_KEY_M && action == GLFW_PRESS)
         showCascades = !showCascades;
 
-    if (key == GLFW_KEY_I && action == GLFW_PRESS)
-		wireframeMode = !wireframeMode;
+    if (key == GLFW_KEY_I && action == GLFW_PRESS) {
+        switch (renderMode) {
+            case RenderMode::Smooth:    renderMode = RenderMode::Wireframe; break;
+            case RenderMode::Wireframe: renderMode = RenderMode::Flat; break;
+            case RenderMode::Flat:      renderMode = RenderMode::Smooth; break;
+        }
+    }
 	if (key == GLFW_KEY_LEFT_SHIFT) {
 		if (action == GLFW_PRESS)
 			cameraSpeed = SPRINT_MULTIPLIER * INITIAL_CAMERA_SPEED;
@@ -592,7 +598,7 @@ void renderShadowPass(const glm::vec3& direction) {
 
 void renderMainPass(const glm::vec3& direction, const glm::vec3& fogColor) {
     glViewport(0, 0, retina_width, retina_height);
-    glPolygonMode(GL_FRONT_AND_BACK, wireframeMode ? GL_LINE : GL_FILL);
+    glPolygonMode(GL_FRONT_AND_BACK, renderMode == RenderMode::Wireframe ? GL_LINE : GL_FILL);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
     sceneShader.useShaderProgram();
@@ -604,6 +610,7 @@ void renderMainPass(const glm::vec3& direction, const glm::vec3& fogColor) {
         lightColor = MOONLIGHT_COLOR;
 
     glm::vec3 ambient = glm::mix(DAY_AMBIENT_COLOR, NIGHT_AMBIENT_COLOR, nightFactor);
+    sceneShader.setBool("flatShading", renderMode == RenderMode::Flat);
     sceneShader.setBool("fogEnabled", fogEnabled);
     sceneShader.setVec3("fogColor", fogColor);
     sceneShader.setBool("flashlight", flashlight);
@@ -707,7 +714,7 @@ void renderScene() {
     skybox.draw(view, projection, sun, nightFactor, fogEnabled, fogColor);
     drawBeam();
     drawFireflies();
-    if (!showCascades && !wireframeMode) {
+    if (!showCascades && renderMode != RenderMode::Wireframe) {
         float bloomFactor = glm::smoothstep(BLOOM_START, BLOOM_FULL, nightFactor);
         bloom.draw(retina_width, retina_height, BLOOM_INTENSITY * bloomFactor);
     }

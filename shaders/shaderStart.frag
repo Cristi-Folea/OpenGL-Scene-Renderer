@@ -19,10 +19,11 @@
 #define HEADLIGHT_COUNT 4
 #define HEADLIGHT_BIAS 0.05 // Unitati OBJ
 #define HEADLIGHT_MAX_BIAS 0.45
+#define HEADLIGHT_MIN_COS 0.1
 #define HEADLIGHT_FADE_START 0.8
 #define HEADLIGHT_COLOR vec3(1.0, 0.84, 0.58)
 #define HEADLIGHT_POWER 4.0
-#define HEADLIGHT_RANGE 7.0 // Distanta in unitati OBJ la care intensitatea se injumatateste.
+#define HEADLIGHT_RANGE 7.0
 #define HEADLIGHT_GLOW 2.0
 #define TAILLIGHT_COLOR vec3(1.4, 0.025, 0.008)
 
@@ -57,6 +58,7 @@ uniform mat4 lightMatrices[CASCADE_COUNT];
 uniform float cascadeEnd[CASCADE_COUNT];
 uniform float depthPerTexel[CASCADE_COUNT];
 uniform bool showCascades;
+uniform bool flatShading;
 uniform float cascadeBlendStart;
 uniform float alphaCutoff;
 
@@ -94,24 +96,27 @@ float computeAttenuation(float d, float range) {
     return 1.0 / (1  + quadratic * d * d);
 }
 
+// Cubemap-ul se citeste in directia de la far spre fragment.
+float headlightVisibility(int index, vec3 ray, float dist, float diffuse) {
+    float texel = 2.0 * dist / float(textureSize(headlightMaps, 0).x);
+    float slope = sqrt(max(1.0 - diffuse * diffuse, 0.0)) / max(diffuse, HEADLIGHT_MIN_COS);
+    float bias = clamp(texel * slope, HEADLIGHT_BIAS, HEADLIGHT_MAX_BIAS);
+    float depth = (dist - bias) / headlightFar;
+    return texture(headlightMaps, vec4(ray, float(index)), depth);
+}
+
 float computePointLight(int index, vec3 N) {
-    vec3 ray = worldPosition.xyz / sceneScale - headlights[index];
-    float distanceToLight = length(ray);
-    if (distanceToLight >= headlightFar || distanceToLight == 0.0)
+    vec3 toLight = headlights[index] - worldPosition.xyz / sceneScale;
+    float dist = length(toLight);
+    if (dist == 0.0 || dist >= headlightFar)
         return 0.0;
 
-    // Lab 7: rotim directia spre far in Eye Space. Cubemap-ul foloseste raza originala.
-    vec3 toLightEye = mat3(view) * (-ray);
-    float diffuse = max(dot(N, normalize(toLightEye)), 0.0);
-    float attenuation = computeAttenuation(distanceToLight, HEADLIGHT_RANGE);
-    float fade = 1.0 - smoothstep(HEADLIGHT_FADE_START, 1.0, distanceToLight / headlightFar);
+    vec3 lightDirEye = normalize(mat3(view) * toLight);
+    float diffuse = max(dot(N, lightDirEye), 0.0);
+    float attenuation = computeAttenuation(dist, HEADLIGHT_RANGE);
 
-    // Comparam distanta pana la fragment cu primul obstacol vazut de far.
-    float texel = 2.0 * distanceToLight / float(textureSize(headlightMaps, 0).x);
-    float slope = sqrt(max(1.0 - diffuse * diffuse, 0.0)) / max(diffuse, 0.1);
-    float bias = clamp(texel * slope, HEADLIGHT_BIAS, HEADLIGHT_MAX_BIAS);
-    float depth = (distanceToLight - bias) / headlightFar;
-    float visibility = texture(headlightMaps, vec4(ray, float(index)), depth);
+    float visibility = headlightVisibility(index, -toLight, dist, diffuse);
+    float fade = 1.0 - smoothstep(HEADLIGHT_FADE_START, 1.0, dist / headlightFar);
     return diffuse * attenuation * fade * visibility;
 }
 
@@ -201,13 +206,18 @@ vec3 computeUfoLight(vec3 base, vec3 N) {
 }
 
 void main() {
+    vec3 N = normalize(fNormal);
+    if (flatShading) {
+        // Normala geometrica a triunghiului, orientata spre camera.
+        N = normalize(cross(dFdx(fPosEye.xyz), dFdy(fPosEye.xyz)));
+    } else if (!gl_FrontFacing) {
+        N = -N;
+    }
+
     vec4 texel = texture(diffuseTexture, fTexCoords);
     if (texel.a < alphaCutoff) discard;
 
     vec3 base = materialDiffuse * texel.rgb;
-    vec3 N = normalize(fNormal);
-    if (!gl_FrontFacing)
-        N = -N;
     vec3 V = normalize(-fPosEye.xyz);
     float distanceToEye = length(fPosEye.xyz);
     int layer = cascadeLayer(-fPosEye.z);
