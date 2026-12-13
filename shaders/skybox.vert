@@ -1,17 +1,11 @@
 #version 410 core
 
-#define SKY_POSITION_LOCATION 0
-
-layout(location = SKY_POSITION_LOCATION) in vec3 position;
+uniform mat4 inverseVP;
 out vec3 direction;
 
-uniform mat4 view;
-uniform mat4 projection;
-
 void main() {
-    direction = position;
-    vec4 clip = projection * view * vec4(position, 1.0);
-
-    // Dupa impartirea la w, adancimea cerului va fi 1.
-    gl_Position = vec4(clip.x, clip.y, clip.w, clip.w);
+    // Un triunghi acopera tot ecranul la adancimea maxima.
+    const vec2 corners[3] = vec2[3](vec2(-1, -1), vec2(3, -1), vec2(-1, 3));
+    gl_Position = vec4(corners[gl_VertexID], 1.0, 1.0);
+    direction = (inverseVP * gl_Position).xyz;
 }

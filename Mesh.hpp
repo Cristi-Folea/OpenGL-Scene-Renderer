@@ -17,16 +17,15 @@
 #include <vector>
 
 
-// Materiale fara valori explicite in MTL
 #define DEFAULT_MATERIAL_DIFFUSE 0.8f
-#define DEFAULT_MATERIAL_SHININESS 32.0f
-#define ALPHA_CUTOFF 0.5f          // Acelasi prag pentru scena si umbre.
+#define DEFAULT_MATERIAL_SHININESS 16.0f
+#define ALPHA_CUTOFF 0.5
 
 #define DIFFUSE_TEXTURE_UNIT 0
 #define SPECULAR_TEXTURE_UNIT 1
 #define EMISSION_TEXTURE_UNIT 2
 
-// Formatul varfurilor, conform layout-urilor din shaderele .vert
+// Formatul varfurilor, layouts
 #define POSITION_LOCATION 0
 #define NORMAL_LOCATION 1
 #define UV_LOCATION 2
@@ -52,7 +51,6 @@ namespace gps {
         float shininess = DEFAULT_MATERIAL_SHININESS;
         float opacity = 1.0f;
 
-        // Borrowed from Model3D. Zero selects the shared white texture.
         GLuint diffuseMap = 0;
         GLuint specularMap = 0;
         GLuint emissionMap = 0;

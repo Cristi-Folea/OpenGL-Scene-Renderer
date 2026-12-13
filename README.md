@@ -1,4 +1,4 @@
-# OpenGL Scene Renderer
+a# OpenGL Scene Renderer
 
 Renderer 3D interactiv realizat în C++ și OpenGL. Proiectul încarcă modele 3D în format OBJ, aplică texturi și iluminare Blinn–Phong, generează umbre prin shadow mapping și permite explorarea scenei cu mouse-ul și tastatura.
 
@@ -24,12 +24,12 @@ Scena conține un Mercedes-Benz, terenul, șoseaua și restaurantul. Modelele su
 
 | Fișier | Exemple de setări |
 |---|---|
-| `Bloom.hpp` | `BLOOM_INTENSITY`, `BLOOM_START`, `BLOOM_FULL`, `BLOOM_DOWNSAMPLE` |
+| `Bloom.hpp` | `BLOOM_INTENSITY`, `BLOOM_START`, `BLOOM_FULL` |
 | `Camera.hpp` | Viteza, sensibilitatea, câmpul vizual și limitele de vizibilitate |
-| `Skybox.hpp` | Durata tranziției, poziția soarelui și culorile luminii |
+| `Skybox.hpp` | Numărul de fețe și unitățile de textură pentru zi și noapte |
 | `Mesh.hpp` | Materialele implicite, pragul de transparență și formatul vertecșilor |
-| `main.cpp` | Fereastra, transformările scenei și umbrele în cascade |
-| `shaders/bloom.frag` | Pragurile de luminozitate, nivelurile mipmap și ponderile haloului |
+| `main.cpp` | Fereastra, transformările scenei, umbrele, tranziția zi/noapte și culorile luminii și ceții |
+| `shaders/bloom.frag` | Nivelul de estompare și pragul de luminozitate |
 | `shaders/skybox.frag` | Culoarea apusului, dimensiunea și strălucirea soarelui și a lunii |
 | `shaders/shaderStart.frag` | Farurile, restaurantul, filtrarea PCF, bias-ul și culorile cascadelor |
 
@@ -53,13 +53,19 @@ După modificarea unei setări C++, recompilează proiectul. Pentru modificări 
 
 ## Cerul și iluminarea
 
+Fiecare dubă are două faruri punctiforme. Lumina se atenuează cu distanța, iar caroseria blochează lumina prin umbre.
+
+O sursă punctiformă aflată sub OZN urmărește mișcarea navei și luminează în toate direcțiile. Lumina se atenuează cu distanța și devine mai intensă când se activează fasciculul cu tasta B.
+
 Soarele și luna se află în direcții opuse. Din poziția inițială, ridică privirea pentru a vedea luna noaptea. Ziua, întoarce-te în direcția opusă pentru a vedea soarele. Poți folosi și tastele J / L pentru a roti cerul luminos față de cameră.
 
-`Skybox.cpp` încarcă șase imagini pentru fiecare cubemap din `textures/skybox/day` și `textures/skybox/night`. Norii și stelele sunt deja în imagini. Camera privește cubul din interior. Păstrăm doar rotația camerei, astfel încât cerul pare mereu la aceeași distanță.
+`Skybox.cpp` încarcă șase imagini pentru fiecare cubemap din `textures/skybox/day` și `textures/skybox/night`. Un singur triunghi acoperă ecranul. Direcția de privire depinde de rotația camerei și de proiecție, astfel încât deplasarea camerei păstrează cerul la aceeași distanță.
 
 `skybox.vert` trimite direcția către fragment shader și pune cerul la adâncimea maximă. `skybox.frag` combină cele două texturi cu `mix`. Produsul scalar dintre direcția de privire și direcția soarelui se apropie de 1 când privim spre soare. Pentru lună folosim direcția opusă.
 
-Doar lumina direcțională activă generează umbre. Farurile și iluminarea restaurantului sunt calculate separat în `shaderStart.frag`. Pentru bloom, `fullscreen.vert` desenează un dreptunghi din două triunghiuri pe tot ecranul. Efectul se dezactivează în modurile wireframe și de vizualizare a cascadelor.
+Lumina direcțională folosește umbre în cascade. Farurile și OZN-ul folosesc câte un cubemap de adâncime. Hărțile farurilor se calculează la pornire, iar cele șase fețe ale cubemap-ului OZN-ului se actualizează la fiecare cadru.
+
+Pentru bloom, `fullscreen.vert` desenează un dreptunghi din două triunghiuri pe tot ecranul. Efectul se dezactivează în modurile wireframe și de vizualizare a cascadelor.
 
 ## Cum funcționează randarea umbrelor
 

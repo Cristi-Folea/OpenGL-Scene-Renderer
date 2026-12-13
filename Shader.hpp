@@ -19,8 +19,6 @@
 
 #include <glm/glm.hpp>
 #include <fstream>
-#include <sstream>
-#include <iostream>
 
 
 namespace gps {

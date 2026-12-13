@@ -7,6 +7,8 @@
 //
 
 #include "Shader.hpp"
+#include <iostream>
+#include <sstream>
 #include <glm/gtc/type_ptr.hpp>
 
 #define SHADER_LOG_SIZE 512
