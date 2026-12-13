@@ -1,43 +1,42 @@
 #include "Mesh.hpp"
+#include <utility>
+
 namespace gps {
 
-	/* Mesh Constructor */
-	Mesh::Mesh(std::vector<Vertex> vertices, std::vector<GLuint> indices, std::vector<Texture> textures) {
+    Mesh::Mesh(std::vector<Vertex> vertices, std::vector<GLuint> indices, Material material)
+        : vertices(std::move(vertices)), indices(std::move(indices)), material(std::move(material)) {
+        setupMesh();
+    }
 
-		this->vertices = vertices;
-		this->indices = indices;
-		this->textures = textures;
+    Buffers Mesh::getBuffers() {
+        return buffers;
+    }
 
-		this->setupMesh();
-	}
+    static void bindTexture(int unit, GLuint texture, GLuint whiteTexture) {
+        if (texture == 0)
+            texture = whiteTexture;
 
-	Buffers Mesh::getBuffers() {
-	    return this->buffers;
-	}
+        glActiveTexture(GL_TEXTURE0 + unit);
+        glBindTexture(GL_TEXTURE_2D, texture);
+    }
 
-	/* Mesh drawing function - also applies associated textures */
-	void Mesh::Draw(gps::Shader shader)	{
-
-		shader.useShaderProgram();
-
-		//set textures
-		for (GLuint i = 0; i < textures.size(); i++) {
-
-			glActiveTexture(GL_TEXTURE0 + i);
-			glUniform1i(glGetUniformLocation(shader.shaderProgram, this->textures[i].type.c_str()), i);
-			glBindTexture(GL_TEXTURE_2D, this->textures[i].id);
-		}
-
-		glBindVertexArray(this->buffers.VAO);
-		glDrawElements(GL_TRIANGLES, (GLsizei)this->indices.size(), GL_UNSIGNED_INT, 0);
-		glBindVertexArray(0);
-
-        for(GLuint i = 0; i < this->textures.size(); i++) {
-
-            glActiveTexture(GL_TEXTURE0 + i);
-            glBindTexture(GL_TEXTURE_2D, 0);
+    void Mesh::Draw(gps::Shader& shader, GLuint whiteTexture, bool depthPass) {
+        // Alpha from the diffuse texture is used in both passes.
+        bindTexture(0, material.diffuseMap, whiteTexture);
+        if (!depthPass) {
+            bindTexture(1, material.specularMap, whiteTexture);
+            bindTexture(2, material.emissionMap, whiteTexture);
+            shader.setVec3("materialDiffuse", material.diffuse);
+            shader.setVec3("materialAmbient", material.ambient);
+            shader.setVec3("materialSpecular", material.specular);
+            shader.setVec3("materialEmission", material.emission);
+            shader.setFloat("shininess", material.shininess);
+            glActiveTexture(GL_TEXTURE0);
         }
 
+        glBindVertexArray(buffers.VAO);
+        glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(indices.size()), GL_UNSIGNED_INT, nullptr);
+        glBindVertexArray(0);
     }
 
 	// Initializes all the buffer objects/arrays

@@ -22,7 +22,6 @@
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/matrix_inverse.hpp>
-#include <glm/gtc/type_ptr.hpp>
 
 #include "Shader.hpp"
 #include "Model3D.hpp"
@@ -36,35 +35,25 @@ int glWindowHeight = 600;
 int retina_width, retina_height;
 GLFWwindow* glWindow = NULL;
 
-glm::mat4 model;
-GLuint modelLoc;
 glm::mat4 view;
-GLuint viewLoc;
-
 glm::mat4 projection;
-GLuint projectionLoc;
-
-glm::mat3 normalMatrix;
-GLuint normalMatrixLoc;
-
-glm::mat4 lightRotation;
-glm::vec3 lightDir;
-GLuint lightDirLoc;
-glm::vec3 lightColor;
-GLuint lightColorLoc;
-
-float angleY = 1.5f;
+const float NEAR_PLANE = 0.1f;
+const float FAR_PLANE = 1000.0f;
+const float TERRAIN_SCALE = 0.5f;
+const float TERRAIN_OFFSET_Y = -5.47f;
+float carAngle = 1.5f;
+float lightAngle = 0.0f;
 
 // RENDERER:
 bool wireframeMode = false;
 
 // CAMERA:
-gps::Camera myCamera(
+gps::Camera camera(
 				glm::vec3(0.0f, 2.0f, 5.5f),
 				glm::vec3(0.0f, 0.0f, 0.0f),
 				glm::vec3(0.0f, 1.0f, 0.0f));
-#define INITIAL_CAMERA_SPEED 100.0f
-float camera_speed = INITIAL_CAMERA_SPEED;
+const float INITIAL_CAMERA_SPEED = 100.0f;
+float cameraSpeed = INITIAL_CAMERA_SPEED;
 float fov = 45.0f;
 
 // TIMP:
@@ -80,28 +69,20 @@ bool firstMouse = true;
 // KEYBOARD:
 bool pressedKeys[1024];
 
-// OBJECTS:
-GLfloat lightAngle;
-
-gps::Model3D nanosuit;
-gps::Model3D ground;
-gps::Model3D lightCube;
-gps::Model3D screenQuad;
-//gps::Model3D sphere;
-gps::Model3D teren;
-gps::Model3D oras;
-
-gps::Shader myCustomShader;
-gps::Shader lightShader;
-gps::Shader screenQuadShader;
-gps::Shader depthMapShader;
+// SHADERS:
+gps::Shader sceneShader;
+gps::Shader shadowShader;
 
 // SHADOWS:
-GLuint shadowMapFBO;
-GLuint depthMapTexture;
+GLuint shadowMapFBO; // buffer de shadow maps
+GLuint depthMapTexture; // textura pentru shadow maps
 const unsigned int SHADOW_WIDTH = 2048;
 const unsigned int SHADOW_HEIGHT = 2048;
-bool showDepthMap;
+const int CASCADE_COUNT = 4;
+const float cascadeEnd[CASCADE_COUNT] = {15.0f, 60.0f, 250.0f, FAR_PLANE};
+glm::mat4 lightMatrices[CASCADE_COUNT]; // matricile de lumini pentru fiecare cascada
+float depthPerTexel[CASCADE_COUNT];
+bool showCascades = false;
 
 GLenum glCheckError_(const char *file, int line) {
 	GLenum errorCode;
@@ -122,25 +103,39 @@ GLenum glCheckError_(const char *file, int line) {
 }
 #define glCheckError() glCheckError_(__FILE__, __LINE__)
 
-void frameBufferResizeCallback(GLFWwindow* window, int width, int height) {
+gps::Model3D car;
+gps::Model3D terrain;
+gps::Model3D restaurant;
 
-	glViewport(0,0,width,height);
-	retina_width = width;
-	retina_height = height;
+GLuint whiteTexture = 0;
 
-	projection = glm::perspective(glm::radians(fov), (float)retina_width / (float)retina_height, 0.1f, 1000.0f);
-
-	myCustomShader.useShaderProgram();
-	glUniformMatrix4fv(glGetUniformLocation(myCustomShader.shaderProgram, "projection"),1, GL_FALSE, glm::value_ptr(projection));
-
-	lightShader.useShaderProgram();
-	glUniformMatrix4fv(glGetUniformLocation(lightShader.shaderProgram, "projection"), 1, GL_FALSE, glm::value_ptr(projection));
-
+bool initObjects() {
+    const GLubyte white[] = {255, 255, 255, 255};
+    glGenTextures(1, &whiteTexture);
+    glBindTexture(GL_TEXTURE_2D, whiteTexture);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, white);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    return car.LoadModel(OBJECTS_PATH "nanosuit/Mercedes_Benz.obj") &&
+           terrain.LoadModel(OBJECTS_PATH "terenv2/terenv2.obj") &&
+           restaurant.LoadModel(OBJECTS_PATH "terenv2/rest.obj");
 }
 
-void windowResizeCallback(GLFWwindow* window, int width, int height) {
-	fprintf(stdout, "window resized to width: %d , and height: %d\n", width, height);
-	//TODO
+void updateProjection() {
+    float aspectRatio = (float)retina_width / retina_height;
+    projection = glm::perspective(glm::radians(fov), aspectRatio, NEAR_PLANE, FAR_PLANE);
+    sceneShader.useShaderProgram();
+    sceneShader.setMat4("projection", projection);
+}
+
+void frameBufferResizeCallback(GLFWwindow* window, int width, int height) {
+    if (width == 0 || height == 0)
+        return;
+
+    retina_width = width;
+    retina_height = height;
+    glViewport(0, 0, width, height);
+    updateProjection();
 }
 
 void keyboardCallback(GLFWwindow* window, int key, int scancode, int action, int mode) {
@@ -148,15 +143,15 @@ void keyboardCallback(GLFWwindow* window, int key, int scancode, int action, int
 		glfwSetWindowShouldClose(window, GL_TRUE);
 
 	if (key == GLFW_KEY_M && action == GLFW_PRESS)
-		showDepthMap = !showDepthMap;
+        showCascades = !showCascades;
 
-	if (key == GLFW_KEY_I && action == GLFW_PRESS)
+    if (key == GLFW_KEY_I && action == GLFW_PRESS)
 		wireframeMode = !wireframeMode;
 	if (key == GLFW_KEY_LEFT_SHIFT) {
 		if (action == GLFW_PRESS)
-			camera_speed = 2 * INITIAL_CAMERA_SPEED;
+			cameraSpeed = 2 * INITIAL_CAMERA_SPEED;
 		else
-			camera_speed = INITIAL_CAMERA_SPEED;
+			cameraSpeed = INITIAL_CAMERA_SPEED;
 	}
 
 	if (key >= 0 && key < 1024)
@@ -166,8 +161,6 @@ void keyboardCallback(GLFWwindow* window, int key, int scancode, int action, int
 		else if (action == GLFW_RELEASE)
 			pressedKeys[key] = false;
 	}
-
-
 }
 
 void mouseCallback(GLFWwindow* window, double xpos, double ypos) {
@@ -188,43 +181,27 @@ void mouseCallback(GLFWwindow* window, double xpos, double ypos) {
 	xoffset *= sensitivity;
 	yoffset *= sensitivity;
 
-	myCamera.rotate(xoffset,yoffset);
+	camera.rotate(xoffset,yoffset);
 
 }
 
-void scrollBack(GLFWwindow* window, double xoffset, double yoffset) {
-	fov -= (float)yoffset;
-	if (fov < 1.0f)
-		fov = 1.0f;
-	if (fov > 90.0f)
-		fov = 90.0f;
-
-	projection= glm::perspective(glm::radians(fov), (float)retina_width / (float)retina_height, 0.1f, 1000.0f);
-
-	// Custom Shader
-	myCustomShader.useShaderProgram();
-	projectionLoc = glGetUniformLocation(myCustomShader.shaderProgram, "projection");
-	glUniformMatrix4fv(projectionLoc, 1, GL_FALSE, glm::value_ptr(projection));
-
-	lightShader.useShaderProgram();
-	glUniformMatrix4fv(glGetUniformLocation(lightShader.shaderProgram, "projection"), 1, GL_FALSE, glm::value_ptr(projection));
-
-
-
+void scrollCallback(GLFWwindow* window, double xoffset, double yoffset) {
+    fov = glm::clamp(fov - (float)yoffset, 1.0f, 90.0f);
+    updateProjection();
 }
 
 void processMovement()
 {
 	if (pressedKeys[GLFW_KEY_Q]) {
-		angleY -= 1.0f;		
+		carAngle -= 1.0f;
 	}
 
 	if (pressedKeys[GLFW_KEY_E]) {
-		angleY += 1.0f;		
+		carAngle += 1.0f;
 	}
 
 	if (pressedKeys[GLFW_KEY_J]) {
-		lightAngle -= 1.0f;		
+		lightAngle -= 1.0f;
 	}
 
 	if (pressedKeys[GLFW_KEY_L]) {
@@ -232,28 +209,28 @@ void processMovement()
 	}
 
 	if (pressedKeys[GLFW_KEY_W]) {
-		myCamera.move(gps::MOVE_FORWARD, camera_speed);
+		camera.move(gps::MOVE_FORWARD, cameraSpeed);
 	}
 
 	if (pressedKeys[GLFW_KEY_S]) {
-		myCamera.move(gps::MOVE_BACKWARD, camera_speed);
+		camera.move(gps::MOVE_BACKWARD, cameraSpeed);
 	}
 
 	if (pressedKeys[GLFW_KEY_A]) {
-		myCamera.move(gps::MOVE_LEFT, camera_speed);
+		camera.move(gps::MOVE_LEFT, cameraSpeed);
 	}
 
 	if (pressedKeys[GLFW_KEY_D]) {
-		myCamera.move(gps::MOVE_RIGHT, camera_speed);
+		camera.move(gps::MOVE_RIGHT, cameraSpeed);
 	}
 	if (pressedKeys[GLFW_KEY_SPACE]) {
-		myCamera.move(gps::MOVE_UP, camera_speed);
+		camera.move(gps::MOVE_UP, cameraSpeed);
 	}
 	if (pressedKeys[GLFW_KEY_LEFT_CONTROL]) {
-		myCamera.move(gps::MOVE_DOWN, camera_speed);
+		camera.move(gps::MOVE_DOWN, cameraSpeed);
 	}
 
-	myCamera.update(deltaTime);
+	camera.update(deltaTime);
 }
 
 bool initOpenGLWindow()
@@ -267,8 +244,8 @@ bool initOpenGLWindow()
 	glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 1);
 	glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GL_TRUE);
 	glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
-    
-    
+
+
     //window scaling for HiDPI displays
     glfwWindowHint(GLFW_SCALE_TO_MONITOR, GLFW_TRUE);
 
@@ -285,11 +262,10 @@ bool initOpenGLWindow()
 		return false;
 	}
 
-	glfwSetWindowSizeCallback(glWindow, windowResizeCallback);
 	glfwSetKeyCallback(glWindow, keyboardCallback);
 	glfwSetCursorPosCallback(glWindow, mouseCallback);
-	glfwSetInputMode(glWindow, GLFW_CURSOR, GLFW_CURSOR_DISABLED); // asta era dezactivat
-	glfwSetScrollCallback(glWindow, scrollBack);
+	glfwSetInputMode(glWindow, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
+	glfwSetScrollCallback(glWindow, scrollCallback);
 
 	glfwSetFramebufferSizeCallback(glWindow, frameBufferResizeCallback);
 	glfwMakeContextCurrent(glWindow);
@@ -328,206 +304,146 @@ void initOpenGLState()
 	glEnable(GL_FRAMEBUFFER_SRGB);
 }
 
-void initObjects() {
-	nanosuit.LoadModel(OBJECTS_PATH "nanosuit/nanosuit.obj");
-	ground.LoadModel(OBJECTS_PATH "ground/ground.obj");
-	lightCube.LoadModel(OBJECTS_PATH "cube/cube.obj");
-	screenQuad.LoadModel(OBJECTS_PATH "quad/quad.obj");
-	//sphere.LoadModel(OBJECTS_PATH "sphere/sphere.obj");
-	teren.LoadModel(OBJECTS_PATH "teren/teren.obj");
-	oras.LoadModel(OBJECTS_PATH "oras/oras.obj");
-}
-
 void initShaders() {
-	myCustomShader.loadShader(SHADERS_PATH "shaderStart.vert", SHADERS_PATH "shaderStart.frag");
-	myCustomShader.useShaderProgram();
-	lightShader.loadShader(SHADERS_PATH "lightCube.vert", SHADERS_PATH "lightCube.frag");
-	lightShader.useShaderProgram();
-	screenQuadShader.loadShader( SHADERS_PATH "screenQuad.vert",  SHADERS_PATH "screenQuad.frag");
-	screenQuadShader.useShaderProgram();
-	depthMapShader.loadShader(SHADERS_PATH "depthMap.vert", SHADERS_PATH "depthMap.frag");
-	depthMapShader.useShaderProgram();
+    sceneShader.loadShader(SHADERS_PATH "shaderStart.vert", SHADERS_PATH "shaderStart.frag");
+    shadowShader.loadShader(SHADERS_PATH "depthMap.vert", SHADERS_PATH "depthMap.frag");
+
+    shadowShader.useShaderProgram();
+    shadowShader.setInt("diffuseTexture", 0);
+
+    sceneShader.useShaderProgram();
+    sceneShader.setInt("diffuseTexture", 0);
+    sceneShader.setInt("specularTexture", 1);
+    sceneShader.setInt("emissionTexture", 2);
+    sceneShader.setInt("shadowMap", 3);
+    sceneShader.setVec3("lightColor", glm::vec3(1.0f));
+    sceneShader.setFloatArray("cascadeEnd[0]", cascadeEnd, CASCADE_COUNT);
 }
 
-void initUniforms() {
-	myCustomShader.useShaderProgram();
+bool initFBO() {
+    // Each layer stores the depth map for one camera range.
+    glGenTextures(1, &depthMapTexture);
+    glBindTexture(GL_TEXTURE_2D_ARRAY, depthMapTexture);
+    glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_DEPTH_COMPONENT, SHADOW_WIDTH, SHADOW_HEIGHT,
+                 CASCADE_COUNT, 0, GL_DEPTH_COMPONENT, GL_FLOAT, nullptr);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_BORDER);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_BORDER);
+    float border[] = {1, 1, 1, 1};
+    glTexParameterfv(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_BORDER_COLOR, border);
 
-	model = glm::mat4(1.0f);
-	modelLoc = glGetUniformLocation(myCustomShader.shaderProgram, "model");
-	glUniformMatrix4fv(modelLoc, 1, GL_FALSE, glm::value_ptr(model));
+    glGenFramebuffers(1, &shadowMapFBO);
+    glBindFramebuffer(GL_FRAMEBUFFER, shadowMapFBO);
+    glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, depthMapTexture, 0, 0);
+    glDrawBuffer(GL_NONE);
+    glReadBuffer(GL_NONE);
 
-	view = myCamera.getViewMatrix();
-	viewLoc = glGetUniformLocation(myCustomShader.shaderProgram, "view");
-	glUniformMatrix4fv(viewLoc, 1, GL_FALSE, glm::value_ptr(view));
-	
-	normalMatrix = glm::mat3(glm::inverseTranspose(view*model));
-	normalMatrixLoc = glGetUniformLocation(myCustomShader.shaderProgram, "normalMatrix");
-	glUniformMatrix3fv(normalMatrixLoc, 1, GL_FALSE, glm::value_ptr(normalMatrix));
-	
-	projection = glm::perspective(glm::radians(fov), (float)retina_width / (float)retina_height, 0.1f, 1000.0f);
-	projectionLoc = glGetUniformLocation(myCustomShader.shaderProgram, "projection");
-	glUniformMatrix4fv(projectionLoc, 1, GL_FALSE, glm::value_ptr(projection));
-
-	//set the light direction (direction towards the light)
-	lightDir = glm::vec3(0.0f, 1.0f, 1.0f);
-	lightRotation = glm::rotate(glm::mat4(1.0f), glm::radians(lightAngle), glm::vec3(0.0f, 1.0f, 0.0f));
-	lightDirLoc = glGetUniformLocation(myCustomShader.shaderProgram, "lightDir");	
-	glUniform3fv(lightDirLoc, 1, glm::value_ptr(glm::inverseTranspose(glm::mat3(view * lightRotation)) * lightDir));
-
-	//set light color
-	lightColor = glm::vec3(1.0f, 1.0f, 1.0f); //white light
-	lightColorLoc = glGetUniformLocation(myCustomShader.shaderProgram, "lightColor");
-	glUniform3fv(lightColorLoc, 1, glm::value_ptr(lightColor));
-
-	lightShader.useShaderProgram();
-	glUniformMatrix4fv(glGetUniformLocation(lightShader.shaderProgram, "projection"), 1, GL_FALSE, glm::value_ptr(projection));
+    bool complete = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    return complete;
 }
 
-void initFBO() {
-	glGenFramebuffers(1, &shadowMapFBO);
+// calculeaza matrice de transformare in spatiul luminii per cascada
+void updateCascade(int i, const glm::mat4& lightView, const glm::mat4& cameraToLight) {
 
-	glGenTextures(1, &depthMapTexture);
-	glBindTexture(GL_TEXTURE_2D, depthMapTexture);
-	glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT, SHADOW_WIDTH, SHADOW_HEIGHT, 0,GL_DEPTH_COMPONENT, GL_FLOAT, NULL);
-	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    float start = NEAR_PLANE;
+    if (i > 0)
+        start = cascadeEnd[i - 1] * 0.9f;
+    float end = cascadeEnd[i];
+    float middle = (start + end) / 2.0f;
 
-	float borderColor[] = {1.0f, 1.0f, 1.0f, 1.0f};
-	glTexParameterfv(GL_TEXTURE_2D, GL_TEXTURE_BORDER_COLOR, borderColor);
-	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_BORDER);
-	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_BORDER);
+    // Sfera cuprinde cascada si isi pastreaza raza la rotirea camerei.
+    float halfWidth = end / projection[0][0];
+    float halfHeight = end / projection[1][1];
+    float radius = glm::length(glm::vec3(halfWidth, halfHeight, end - middle));
 
-	// atach:
-	glBindFramebuffer(GL_FRAMEBUFFER, shadowMapFBO);
-	glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, depthMapTexture, 0);
-
-	glDrawBuffer(GL_NONE);
-	glReadBuffer(GL_NONE);
-
-	glBindFramebuffer(GL_FRAMEBUFFER, 0);
-
+    glm::vec4 center = cameraToLight * glm::vec4(0, 0, -middle, 1);
+    float texel = 2.0f * radius / SHADOW_WIDTH;
+    float nearPlane = -center.z - radius;
+    float farPlane = -center.z + radius;
+    depthPerTexel[i] = texel / (farPlane - nearPlane);
+    glm::mat4 lightProjection = glm::ortho(center.x - radius, center.x + radius,
+                                           center.y - radius, center.y + radius,
+                                           nearPlane, farPlane);
+    lightMatrices[i] = lightProjection * lightView;
 }
 
-glm::mat4 computeLightSpaceTrMatrix() {
-	//TODO - Return the light-space transformation matrix
-	glm::vec3 lightPostion = lightRotation * glm::vec4(lightDir,1.0f);
-	auto lightView = glm::lookAt(lightPostion, glm::vec3(0.0f),glm::vec3(0.0f, 1.0f, 0.0f));
-	const GLfloat near_plane = 0.1f, far_plane = 6.0f;
-
-	auto lightProj = glm::ortho(-1.0f, 1.0f, -1.0f, 1.0f, near_plane, far_plane);
-	return lightProj * lightView;
+void drawObject(gps::Model3D& object, gps::Shader& shader, const glm::mat4& model, bool depthPass) {
+    shader.setMat4("model", model);
+    if (!depthPass) {
+        glm::mat3 normalMatrix = glm::inverseTranspose(glm::mat3(view * model));
+        shader.setMat3("normalMatrix", normalMatrix);
+    }
+    object.Draw(shader, whiteTexture, depthPass);
 }
 
-void drawObjects(gps::Shader shader, bool depthPass) {
-		
-	shader.useShaderProgram();
-	
-	model = glm::rotate(glm::mat4(1.0f), glm::radians(angleY), glm::vec3(0.0f, 1.0f, 0.0f));
-	glUniformMatrix4fv(glGetUniformLocation(shader.shaderProgram, "model"), 1, GL_FALSE, glm::value_ptr(model));
+void drawObjects(gps::Shader& shader, bool depthPass) {
+    glm::mat4 carModel(1.0f);
+    carModel = glm::rotate(carModel, glm::radians(carAngle), glm::vec3(0, 1, 0));
+    drawObject(car, shader, carModel, depthPass);
 
-	// do not send the normal matrix if we are rendering in the depth map
-	if (!depthPass) {
-		normalMatrix = glm::mat3(glm::inverseTranspose(view * model));
-		glUniformMatrix3fv(normalMatrixLoc, 1, GL_FALSE, glm::value_ptr(normalMatrix));
-	}
+    // Keep the road level with the tires and the restaurant aligned with the terrain.
+    glm::mat4 environment(1.0f);
+    environment = glm::translate(environment, glm::vec3(0, TERRAIN_OFFSET_Y, 0));
+    environment = glm::scale(environment, glm::vec3(TERRAIN_SCALE));
+    drawObject(terrain, shader, environment, depthPass);
+    drawObject(restaurant, shader, environment, depthPass);
+}
 
-	nanosuit.Draw(shader);
-	oras.Draw(shader);
+void renderShadowPass(const glm::vec3& direction) {
+    glm::mat4 lightView = glm::lookAt(glm::vec3(0), -direction, glm::vec3(0, 1, 0));
+    glm::mat4 cameraToLight = lightView * glm::inverse(view);
 
-	model = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, -1.0f, 0.0f));
-	model = glm::scale(model, glm::vec3(0.5f));
-	glUniformMatrix4fv(glGetUniformLocation(shader.shaderProgram, "model"), 1, GL_FALSE, glm::value_ptr(model));
+    glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
+    shadowShader.useShaderProgram();
+    glViewport(0, 0, SHADOW_WIDTH, SHADOW_HEIGHT);
+    glBindFramebuffer(GL_FRAMEBUFFER, shadowMapFBO);
+    for (int i = 0; i < CASCADE_COUNT; i++) {
+        updateCascade(i, lightView, cameraToLight);
+        glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, depthMapTexture, 0, i);
+        glClear(GL_DEPTH_BUFFER_BIT);
+        shadowShader.setMat4("lightSpaceTrMatrix", lightMatrices[i]);
+        drawObjects(shadowShader, true);
+    }
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+}
 
-	// do not send the normal matrix if we are rendering in the depth map
-	if (!depthPass) {
-		normalMatrix = glm::mat3(glm::inverseTranspose(view * model));
-		glUniformMatrix3fv(normalMatrixLoc, 1, GL_FALSE, glm::value_ptr(normalMatrix));
-	}
+void renderMainPass(const glm::vec3& direction) {
+    glViewport(0, 0, retina_width, retina_height);
+    glPolygonMode(GL_FRONT_AND_BACK, wireframeMode ? GL_LINE : GL_FILL);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
-	ground.Draw(shader);
-	teren.Draw(shader);
+    sceneShader.useShaderProgram();
+    sceneShader.setMat4("view", view);
+    sceneShader.setVec3("lightDir", glm::mat3(view) * direction);
+    sceneShader.setMat4Array("lightMatrices[0]", lightMatrices, CASCADE_COUNT);
+    sceneShader.setFloatArray("depthPerTexel[0]", depthPerTexel, CASCADE_COUNT);
+    sceneShader.setBool("showCascades", showCascades);
 
+    glActiveTexture(GL_TEXTURE3);
+    glBindTexture(GL_TEXTURE_2D_ARRAY, depthMapTexture);
+    drawObjects(sceneShader, false);
 }
 
 void renderScene() {
+    view = camera.getViewMatrix();
+    glm::mat4 rotation = glm::rotate(glm::mat4(1.0f), glm::radians(lightAngle), glm::vec3(0, 1, 0));
+    glm::vec3 direction = glm::mat3(rotation) * glm::vec3(0, 1, 1);
 
-	lightRotation = glm::rotate(glm::mat4(1.0f), glm::radians(lightAngle), glm::vec3(0.0f, 1.0f, 0.0f));
-
-	// depth maps creation pass
-	depthMapShader.useShaderProgram();
-	glUniformMatrix4fv(glGetUniformLocation(depthMapShader.shaderProgram, "lightSpaceTrMatrix"), 1, GL_FALSE, glm::value_ptr(computeLightSpaceTrMatrix()));
-	glViewport(0,0,SHADOW_WIDTH,SHADOW_HEIGHT);
-	glBindFramebuffer(GL_FRAMEBUFFER, shadowMapFBO);
-	glClear(GL_DEPTH_BUFFER_BIT);
-	drawObjects(depthMapShader, true);
-	glBindFramebuffer(GL_FRAMEBUFFER, 0);
-
-	// render depth map on screen - toggled with the M key
-	if (showDepthMap) {
-		glViewport(0, 0, retina_width, retina_height);
-
-		glClear(GL_COLOR_BUFFER_BIT);
-
-		screenQuadShader.useShaderProgram();
-
-		//bind the depth map
-		glActiveTexture(GL_TEXTURE0);
-		glBindTexture(GL_TEXTURE_2D, depthMapTexture);
-		glUniform1i(glGetUniformLocation(screenQuadShader.shaderProgram, "depthMap"), 0);
-
-		glDisable(GL_DEPTH_TEST);
-		screenQuad.Draw(screenQuadShader);
-		glEnable(GL_DEPTH_TEST);
-	}
-	else {
-
-		if (wireframeMode)
-			glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
-		else
-			glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
-
-		// final scene rendering pass (with shadows)
-		glViewport(0, 0, retina_width, retina_height);
-
-		glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-
-		myCustomShader.useShaderProgram();
-
-		view = myCamera.getViewMatrix();
-		glUniformMatrix4fv(viewLoc, 1, GL_FALSE, glm::value_ptr(view));
-		glUniform3fv(lightDirLoc, 1, glm::value_ptr(glm::inverseTranspose(glm::mat3(view * lightRotation)) * lightDir));
-
-		//bind the shadow map
-		glActiveTexture(GL_TEXTURE3);
-		glBindTexture(GL_TEXTURE_2D, depthMapTexture);
-		glUniform1i(glGetUniformLocation(myCustomShader.shaderProgram, "shadowMap"), 3);
-
-		glUniformMatrix4fv(glGetUniformLocation(myCustomShader.shaderProgram, "lightSpaceTrMatrix"),
-			1,
-			GL_FALSE,
-			glm::value_ptr(computeLightSpaceTrMatrix()));
-
-		drawObjects(myCustomShader, false);
-
-		//draw a white cube around the light
-
-		lightShader.useShaderProgram();
-
-		glUniformMatrix4fv(glGetUniformLocation(lightShader.shaderProgram, "view"), 1, GL_FALSE, glm::value_ptr(view));
-
-		model = lightRotation;
-		model = glm::translate(model, 1.0f * lightDir);
-		model = glm::scale(model, glm::vec3(0.05f, 0.05f, 0.05f));
-		glUniformMatrix4fv(glGetUniformLocation(lightShader.shaderProgram, "model"), 1, GL_FALSE, glm::value_ptr(model));
-
-		lightCube.Draw(lightShader);
-	}
-
-
+    renderShadowPass(direction);
+    renderMainPass(direction);
 }
 
 void cleanup() {
-	glDeleteTextures(1,& depthMapTexture);
+    car.cleanup();
+    terrain.cleanup();
+    restaurant.cleanup();
+    glUseProgram(0);
+    sceneShader.cleanup();
+    shadowShader.cleanup();
+    glDeleteTextures(1, &whiteTexture);
+	glDeleteTextures(1, &depthMapTexture);
 	glBindFramebuffer(GL_FRAMEBUFFER, 0);
 	glDeleteFramebuffers(1, &shadowMapFBO);
 	glfwDestroyWindow(glWindow);
@@ -542,13 +458,18 @@ int main(int argc, const char * argv[]) {
 		return 1;
 	}
 
-
-
 	initOpenGLState();
-	initObjects();
+    if (!initObjects()) {
+        cleanup();
+        return 1;
+    }
 	initShaders();
-	initUniforms();
-	initFBO();
+	updateProjection();
+    if (!initFBO()) {
+        std::cerr << "Shadow framebuffer is incomplete" << std::endl;
+        cleanup();
+        return 1;
+    }
 
 	glCheckError();
 
@@ -558,7 +479,7 @@ int main(int argc, const char * argv[]) {
 		lastFrame = currentFrame;
 
 		processMovement();
-		renderScene();		
+		renderScene();
 
 		glfwPollEvents();
 		glfwSwapBuffers(glWindow);

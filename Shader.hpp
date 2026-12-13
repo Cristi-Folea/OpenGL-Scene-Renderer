@@ -17,6 +17,7 @@
     #include <GL/glew.h>
 #endif
 
+#include <glm/glm.hpp>
 #include <fstream>
 #include <sstream>
 #include <iostream>
@@ -27,9 +28,19 @@ namespace gps {
     class Shader {
 
     public:
-        GLuint shaderProgram;
+        GLuint shaderProgram = 0;
         void loadShader(std::string vertexShaderFileName, std::string fragmentShaderFileName);
         void useShaderProgram();
+        void cleanup();
+
+        void setInt(const char* name, int value);
+        void setBool(const char* name, bool value);
+        void setFloat(const char* name, float value);
+        void setVec3(const char* name, const glm::vec3& value);
+        void setMat3(const char* name, const glm::mat3& value);
+        void setMat4(const char* name, const glm::mat4& value);
+        void setFloatArray(const char* name, const float* value, int count);
+        void setMat4Array(const char* name, const glm::mat4* value, int count);
     
     private:
         std::string readShaderFile(std::string fileName);

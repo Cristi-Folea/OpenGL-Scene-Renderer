@@ -7,6 +7,7 @@
 //
 
 #include "Shader.hpp"
+#include <glm/gtc/type_ptr.hpp>
 
 namespace gps {
     std::string Shader::readShaderFile(std::string fileName) {
@@ -96,4 +97,48 @@ namespace gps {
         glUseProgram(this->shaderProgram);
     }
 
+    void Shader::setInt(const char* name, int value) {
+        GLint location = glGetUniformLocation(shaderProgram, name);
+        glUniform1i(location, value);
+    }
+
+    void Shader::setBool(const char* name, bool value) {
+        GLint location = glGetUniformLocation(shaderProgram, name);
+        glUniform1i(location, value);
+    }
+
+    void Shader::setFloat(const char* name, float value) {
+        GLint location = glGetUniformLocation(shaderProgram, name);
+        glUniform1f(location, value);
+    }
+
+    void Shader::setVec3(const char* name, const glm::vec3& value) {
+        GLint location = glGetUniformLocation(shaderProgram, name);
+        glUniform3fv(location, 1, glm::value_ptr(value));
+    }
+
+    void Shader::setMat3(const char* name, const glm::mat3& value) {
+        GLint location = glGetUniformLocation(shaderProgram, name);
+        glUniformMatrix3fv(location, 1, GL_FALSE, glm::value_ptr(value));
+    }
+
+    void Shader::setMat4(const char* name, const glm::mat4& value) {
+        GLint location = glGetUniformLocation(shaderProgram, name);
+        glUniformMatrix4fv(location, 1, GL_FALSE, glm::value_ptr(value));
+    }
+
+    void Shader::setFloatArray(const char* name, const float* value, int count) {
+        GLint location = glGetUniformLocation(shaderProgram, name);
+        glUniform1fv(location, count, value);
+    }
+
+    void Shader::setMat4Array(const char* name, const glm::mat4* value, int count) {
+        GLint location = glGetUniformLocation(shaderProgram, name);
+        glUniformMatrix4fv(location, count, GL_FALSE, glm::value_ptr(value[0]));
+    }
+
+    void Shader::cleanup() {
+        glDeleteProgram(shaderProgram);
+        shaderProgram = 0;
+    }
 }

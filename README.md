@@ -4,7 +4,7 @@ Renderer 3D interactiv realizat în C++ și OpenGL. Proiectul încarcă modele 3
 
 ## Scena
 
-Scena curentă conține modelul Nanosuit, un plan pentru sol și un cub alb care indică poziția luminii. Modelele sunt încărcate din fișiere OBJ, împreună cu materialele MTL și texturile disponibile.
+Scena conține un Mercedes-Benz, terenul, șoseaua și restaurantul. Modelele sunt încărcate din fișiere OBJ, împreună cu materialele MTL și texturile disponibile.
 
 ## Funcționalități implementate
 
@@ -13,7 +13,7 @@ Scena curentă conține modelul Nanosuit, un plan pentru sol și un cub alb care
 - Iluminare Blinn–Phong: componente ambientale, diffuse și speculare.
 - Texturi diffuse și speculare, acolo unde sunt disponibile.
 - Shadow mapping cu depth map generată într-un framebuffer.
-- Afișarea depth map-ului pentru depanare.
+- Vizualizarea celor patru cascade prin culori distincte.
 - Comutare între randarea solidă și wireframe.
 - Rotirea modelului și a luminii cu ajutorul tastaturii.
 
@@ -26,17 +26,17 @@ Scena curentă conține modelul Nanosuit, un plan pentru sol și un cub alb care
 | Space / Left Ctrl | Deplasare în sus / jos |
 | Left Shift | Mărirea vitezei camerei |
 | Rotița mouse-ului | Zoom in / out |
-| Q / E | Rotirea modelului Nanosuit |
+| Q / E | Rotirea mașinii |
 | J / L | Rotirea luminii |
 | I | Comutare solid / wireframe |
-| M | Afișarea sau ascunderea depth map-ului |
+| M | Activează sau dezactivează culorile cascadelor (roșu, verde, albastru și galben, de aproape spre departe) |
 | Esc | Închiderea aplicației |
 
 ## Cum funcționează randarea umbrelor
 
-La fiecare cadru, scena este desenată mai întâi din perspectiva luminii într-un framebuffer dedicat. Adâncimea rezultată este salvată într-o textură. În etapa de randare normală, fragment shader-ul compară adâncimea fragmentului cu depth map-ul pentru a determina dacă acesta este umbrit.
+Camera împarte scena în patru intervale de adâncime, cu limite la 15, 60, 250 și 1000 de unități. Pentru fiecare interval, scena este randată din direcția luminii într-un strat al unei texturi de adâncime de 2048 × 2048. Proiecția fiecărei cascade urmărește camera în pași de un texel pentru a reduce tremurul umbrelor.
 
-Tasta `M` afișează depth map-ul pe un quad pe tot ecranul. Acesta este doar un mod de depanare, nu o altă randare a scenei.
+Fragment shader-ul alege cascada după adâncimea în spațiul camerei. Filtrarea PCF folosește 3 × 3 eșantioane, iar corecția de adâncime depinde de înclinarea suprafeței. În ultimele 10% din distanța până la fiecare limită interioară, shader-ul combină umbrele din două cascade vecine.
 
 ## Organizarea proiectului
 
@@ -45,7 +45,7 @@ Tasta `M` afișează depth map-ul pe un quad pe tot ecranul. Acesta este doar un
 - `Model3D.hpp`, `Model3D.cpp` — încărcarea modelelor OBJ, a materialelor și a texturilor.
 - `Mesh.hpp`, `Mesh.cpp` — datele mesh-urilor și trimiterea lor către OpenGL.
 - `Shader.hpp`, `Shader.cpp` — încărcarea, compilarea și folosirea shader-elor.
-- `shaders/` — shader-ele pentru scena principală, lumina, shadow map și afișarea depth map-ului.
+- `shaders/` — shader-ele pentru scena principală, lumină și umbre.
 - `objects/` — modelele și texturile folosite de scenă.
 - `docs/` — materiale de laborator și notițe.
 

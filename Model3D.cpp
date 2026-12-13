@@ -1,33 +1,37 @@
 #include "Model3D.hpp"
+#include <fstream>
+#include <sstream>
+#include <map>
+#include <utility>
 
 namespace gps {
 
-	void Model3D::LoadModel(std::string fileName) {
+	bool Model3D::LoadModel(std::string fileName) {
 
         std::string basePath = fileName.substr(0, fileName.find_last_of('/')) + "/";
-		ReadOBJ(fileName, basePath);
+        return ReadOBJ(fileName, basePath);
 	}
 
-    void Model3D::LoadModel(std::string fileName, std::string basePath)	{
+    bool Model3D::LoadModel(std::string fileName, std::string basePath)	{
 
-		ReadOBJ(fileName, basePath);
+        return ReadOBJ(fileName, basePath);
 	}
 
 	// Draw each mesh from the model
-	void Model3D::Draw(gps::Shader shaderProgram) {
+	void Model3D::Draw(gps::Shader& shaderProgram, GLuint whiteTexture, bool depthPass) {
 
 		for (int i = 0; i < meshes.size(); i++)
-			meshes[i].Draw(shaderProgram);
+			meshes[i].Draw(shaderProgram, whiteTexture, depthPass);
 	}
 
 	// Does the parsing of the .obj file and fills in the data structure
-	void Model3D::ReadOBJ(std::string fileName, std::string basePath) {
+	bool Model3D::ReadOBJ(std::string fileName, std::string basePath) {
 
         std::cout << "Loading : " << fileName << std::endl;
 		tinyobj::attrib_t attrib;
 		std::vector<tinyobj::shape_t> shapes;
 		std::vector<tinyobj::material_t> materials;
-		int materialId;
+
 
 		std::string err;
 		bool ret = tinyobj::LoadObj(&attrib, &shapes, &materials, &err, fileName.c_str(), basePath.c_str(), GL_TRUE);
@@ -38,144 +42,164 @@ namespace gps {
 			std::cerr << err << std::endl;
 		}
 
-		if (!ret) {
-
-			exit(1);
-		}
+        if (!ret)
+            return false;
 
 		std::cout << "# of shapes    : " << shapes.size() << std::endl;
 		std::cout << "# of materials : " << materials.size() << std::endl;
 
-		// Loop over shapes
-		for (size_t s = 0; s < shapes.size(); s++) {
+        // Read only as far as the last material library in the OBJ.
+        std::vector<MaterialFields> fields;
+        std::ifstream obj(fileName);
+        std::string line;
+        while (fields.size() < materials.size() && std::getline(obj, line)) {
+            if (line.find("mtllib") == std::string::npos)
+                continue;
 
-			std::vector<gps::Vertex> vertices;
-			//
-			std::vector<GLuint> indices;
-			std::vector<gps::Texture> textures;
+            std::istringstream row(line);
+            std::string key, library;
+            row >> key >> library;
+            if (key == "mtllib")
+                ReadMaterialFields(basePath + library, fields);
+        }
+        fields.resize(materials.size());
 
-			// Loop over faces(polygon)
-			size_t index_offset = 0;
-			for (size_t f = 0; f < shapes[s].mesh.num_face_vertices.size(); f++) {
+        for (const auto& shape : shapes) {
+            const auto& mesh = shape.mesh;
+            std::map<int, std::vector<Vertex>> verticesByMaterial;
+            size_t offset = 0;
 
-				int fv = shapes[s].mesh.num_face_vertices[f];
+            // A single OBJ shape can use several materials.
+            for (size_t face = 0; face < mesh.num_face_vertices.size(); ++face) {
+                int materialId = -1;
+                if (face < mesh.material_ids.size())
+                    materialId = mesh.material_ids[face];
 
-				//gps::Texture currentTexture = LoadTexture("index1.png", "ambientTexture");
-				//textures.push_back(currentTexture);
+                auto& vertices = verticesByMaterial[materialId];
+                for (int i = 0; i < mesh.num_face_vertices[face]; ++i) {
+                    vertices.push_back(ReadVertex(attrib, mesh.indices[offset]));
+                    ++offset;
+                }
+            }
 
-				// Loop over vertices in the face.
-				for (size_t v = 0; v < fv; v++) {
+            // Each material gets its own mesh and local indices.
+            for (auto& [materialId, vertices] : verticesByMaterial) {
+                Material material;
+                if (materialId >= 0 && materialId < materials.size())
+                    material = ReadMaterial(materials[materialId], basePath, fields[materialId]);
 
-					// access to vertex
-					tinyobj::index_t idx = shapes[s].mesh.indices[index_offset + v];
+                std::vector<GLuint> indices;
+                indices.reserve(vertices.size());
+                for (size_t i = 0; i < vertices.size(); ++i)
+                    indices.push_back(static_cast<GLuint>(i));
 
-					float vx = attrib.vertices[3 * idx.vertex_index + 0];
-					float vy = attrib.vertices[3 * idx.vertex_index + 1];
-					float vz = attrib.vertices[3 * idx.vertex_index + 2];
-					float nx = attrib.normals[3 * idx.normal_index + 0];
-					float ny = attrib.normals[3 * idx.normal_index + 1];
-					float nz = attrib.normals[3 * idx.normal_index + 2];
-					float tx = 0.0f; // coordonata x pentru textura din imagine
-					float ty = 0.0f; // coordonata y pentru textura din imagine
+                meshes.push_back(Mesh(std::move(vertices), std::move(indices), material));
+            }
+        }
+        return true;
+    }
 
-					if (idx.texcoord_index != -1) {
+    // TinyObjLoader reads the values, but treats both missing colors and black as zero.
+    // Keep the same material order as the newmtl declarations.
+    void Model3D::ReadMaterialFields(const std::string& path, std::vector<MaterialFields>& fields) {
+        std::ifstream file(path);
+        std::string line;
+        int id = -1;
+        while (std::getline(file, line)) {
+            std::istringstream row(line);
+            std::string key;
+            row >> key;
+            if (key == "newmtl") {
+                id = fields.size();
+                fields.push_back(MaterialFields());
+            }
+            if (id < 0)
+                continue;
 
-						tx = attrib.texcoords[2 * idx.texcoord_index + 0];
-						ty = attrib.texcoords[2 * idx.texcoord_index + 1];
-					}
+            if (key == "Ka") fields[id].ambient = true;
+            if (key == "Kd") fields[id].diffuse = true;
+            if (key == "Ks") fields[id].specular = true;
+            if (key == "Ke") fields[id].emission = true;
+            if (key == "Ns") fields[id].shininess = true;
+        }
+    }
 
-					glm::vec3 vertexPosition(vx, vy, vz); // nodurile
-					glm::vec3 vertexNormal(nx, ny, nz); // normala
-					glm::vec2 vertexTexCoords(tx, ty); // coordonatele de textura, reda ce culoare are pixeul
-					// ca si base color
+    Vertex Model3D::ReadVertex(const tinyobj::attrib_t& attrib, const tinyobj::index_t& index) {
+        Vertex vertex;
+        const auto& positions = attrib.vertices;
+        int pos = 3 * index.vertex_index;
+        vertex.Position = glm::vec3(positions[pos], positions[pos + 1], positions[pos + 2]);
 
-					gps::Vertex currentVertex;
-					currentVertex.Position = vertexPosition;
-					currentVertex.Normal = vertexNormal;
-					currentVertex.TexCoords = vertexTexCoords;
+        vertex.Normal = glm::vec3(0, 1, 0);
+        if (index.normal_index >= 0) {
+            const auto& normals = attrib.normals;
+            int n = 3 * index.normal_index;
+            vertex.Normal = glm::vec3(normals[n], normals[n + 1], normals[n + 2]);
+        }
 
-					vertices.push_back(currentVertex);
+        vertex.TexCoords = glm::vec2(0);
+        if (index.texcoord_index >= 0) {
+            int uv = 2 * index.texcoord_index;
+            vertex.TexCoords = glm::vec2(attrib.texcoords[uv], attrib.texcoords[uv + 1]);
+        }
 
-					indices.push_back((GLuint)(index_offset + v));
-				}
+        return vertex;
+    }
 
-				index_offset += fv;
-			}
+    Material Model3D::ReadMaterial(const tinyobj::material_t& source, const std::string& basePath,
+                                   const MaterialFields& fields) {
+        Material material;
+        material.name = source.name;
+        material.opacity = source.dissolve;
+        if (fields.shininess)
+            material.shininess = source.shininess;
 
-			// get material id
-			// Only try to read materials if the .mtl file is present
-			size_t a = shapes[s].mesh.material_ids.size();
+        if (!source.diffuse_texname.empty())
+            material.diffuseMap = LoadTexture(basePath + source.diffuse_texname, true);
+        if (!source.specular_texname.empty())
+            material.specularMap = LoadTexture(basePath + source.specular_texname, false);
+        if (!source.emissive_texname.empty())
+            material.emissionMap = LoadTexture(basePath + source.emissive_texname, true);
 
-			if (a > 0 && materials.size()>0) {
+        if (fields.ambient)
+            material.ambient = glm::vec3(source.ambient[0], source.ambient[1], source.ambient[2]);
 
-				materialId = shapes[s].mesh.material_ids[0];
-				if (materialId != -1) {
+        // White keeps the original texture color when the MTL omits the tint.
+        if (fields.diffuse)
+            material.diffuse = glm::vec3(source.diffuse[0], source.diffuse[1], source.diffuse[2]);
+        else if (material.diffuseMap)
+            material.diffuse = glm::vec3(1.0f);
 
-					gps::Material currentMaterial;
-					currentMaterial.ambient = glm::vec3(materials[materialId].ambient[0], materials[materialId].ambient[1], materials[materialId].ambient[2]);
-					currentMaterial.diffuse = glm::vec3(materials[materialId].diffuse[0], materials[materialId].diffuse[1], materials[materialId].diffuse[2]);
-					currentMaterial.specular = glm::vec3(materials[materialId].specular[0], materials[materialId].specular[1], materials[materialId].specular[2]);
+        if (fields.specular)
+            material.specular = glm::vec3(source.specular[0], source.specular[1], source.specular[2]);
+        else if (material.specularMap)
+            material.specular = glm::vec3(1.0f);
 
-					//ambient texture
-					std::string ambientTexturePath = materials[materialId].ambient_texname;
+        if (fields.emission)
+            material.emission = glm::vec3(source.emission[0], source.emission[1], source.emission[2]);
+        else if (material.emissionMap)
+            material.emission = glm::vec3(1.0f);
 
-					if (!ambientTexturePath.empty()) {
+        return material;
+    }
 
-						gps::Texture currentTexture;
-						currentTexture = LoadTexture(basePath + ambientTexturePath, "ambientTexture");
-						textures.push_back(currentTexture);
-					}
+    GLuint Model3D::LoadTexture(const std::string& path, bool srgb) {
+        // The same image can be loaded as either color or linear data.
+        for (size_t i = 0; i < loadedTextures.size(); i++) {
+            if (loadedTextures[i].path == path && loadedTextures[i].srgb == srgb)
+                return loadedTextures[i].id;
+        }
 
-					//diffuse texture
-					std::string diffuseTexturePath = materials[materialId].diffuse_texname;
-
-					if (!diffuseTexturePath.empty()) {
-
-						gps::Texture currentTexture;
-						currentTexture = LoadTexture(basePath + diffuseTexturePath, "diffuseTexture");
-						textures.push_back(currentTexture);
-					}
-
-					//specular texture
-					std::string specularTexturePath = materials[materialId].specular_texname;
-
-					if (!specularTexturePath.empty()) {
-
-						gps::Texture currentTexture;
-						currentTexture = LoadTexture(basePath + specularTexturePath, "specularTexture");
-						textures.push_back(currentTexture);
-					}
-				}
-			}
-
-			meshes.push_back(gps::Mesh(vertices, indices, textures));
-		}
-	}
-
-	// Retrieves a texture associated with the object - by its name and type
-	gps::Texture Model3D::LoadTexture(std::string path, std::string type) {
-
-			for (int i = 0; i < loadedTextures.size(); i++) {
-
-				if (loadedTextures[i].path == path)	{
-
-					//already loaded texture
-					return loadedTextures[i];
-				}
-			}
-
-			gps::Texture currentTexture;
-			currentTexture.id = ReadTextureFromFile(path.c_str());
-			currentTexture.type = std::string(type);
-			currentTexture.path = path;
-
-			loadedTextures.push_back(currentTexture);
-
-			return currentTexture;
-		}
+        Texture texture;
+        texture.path = path;
+        texture.srgb = srgb;
+        texture.id = ReadTextureFromFile(path.c_str(), srgb);
+        loadedTextures.push_back(texture);
+        return texture.id;
+    }
 
 	// Reads the pixel data from an image file and loads it into the video memory
-	GLuint Model3D::ReadTextureFromFile(const char* file_name) {
+	GLuint Model3D::ReadTextureFromFile(const char* file_name, bool srgb) {
 
 		int x, y, n;
 		int force_channels = 4;
@@ -183,7 +207,7 @@ namespace gps {
 
 		if (!image_data) {
 			fprintf(stderr, "ERROR: could not load %s\n", file_name);
-			return false;
+			return 0;
 		}
 		// NPOT check
 		if ((x & (x - 1)) != 0 || (y & (y - 1)) != 0) {
@@ -219,7 +243,7 @@ namespace gps {
 		glTexImage2D(
 			GL_TEXTURE_2D,
 			0,
-			GL_RGBA, //GL_SRGB,//GL_RGBA,
+			srgb ? GL_SRGB8_ALPHA8 : GL_RGBA8,
 			x,
 			y,
 			0,
@@ -227,6 +251,7 @@ namespace gps {
 			GL_UNSIGNED_BYTE,
 			image_data
 		);
+		stbi_image_free(image_data);
 		glGenerateMipmap(GL_TEXTURE_2D);
 
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
@@ -239,11 +264,13 @@ namespace gps {
 	}
 
 	Model3D::~Model3D() {
+        cleanup();
+    }
 
-        for (size_t i = 0; i < loadedTextures.size(); i++) {
+    void Model3D::cleanup() {
 
-            glDeleteTextures(1, &loadedTextures.at(i).id);
-        }
+        for (size_t i = 0; i < loadedTextures.size(); i++)
+            glDeleteTextures(1, &loadedTextures[i].id);
 
         for (size_t i = 0; i < meshes.size(); i++) {
 
@@ -254,5 +281,7 @@ namespace gps {
             glDeleteBuffers(1, &EBO);
             glDeleteVertexArrays(1, &VAO);
         }
-	}
+        loadedTextures.clear();
+        meshes.clear();
+    }
 }

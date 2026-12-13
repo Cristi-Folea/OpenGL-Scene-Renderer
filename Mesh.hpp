@@ -26,19 +26,19 @@ namespace gps {
         glm::vec2 TexCoords;
     };
 
-    struct Texture {
-
-        GLuint id;
-        //ambientTexture, diffuseTexture, specularTexture
-        std::string type;
-        std::string path;
-    };
-
     struct Material {
+        std::string name;
+        glm::vec3 ambient{1.0f};
+        glm::vec3 diffuse{0.8f};
+        glm::vec3 specular{0.0f};
+        glm::vec3 emission{0.0f};
+        float shininess = 32.0f;
+        float opacity = 1.0f;
 
-        glm::vec3 ambient;
-        glm::vec3 diffuse;
-        glm::vec3 specular;
+        // Borrowed from Model3D. Zero selects the shared white texture.
+        GLuint diffuseMap = 0;
+        GLuint specularMap = 0;
+        GLuint emissionMap = 0;
     };
 
     struct Buffers {
@@ -52,13 +52,11 @@ namespace gps {
     public:
         std::vector<Vertex> vertices;
         std::vector<GLuint> indices;
-        std::vector<Texture> textures;
+        Material material;
 
-	    Mesh(std::vector<Vertex> vertices, std::vector<GLuint> indices, std::vector<Texture> textures);
-
-	    Buffers getBuffers();
-
-	    void Draw(gps::Shader shader);
+        Mesh(std::vector<Vertex> vertices, std::vector<GLuint> indices, Material material);
+        Buffers getBuffers();
+        void Draw(gps::Shader& shader, GLuint whiteTexture, bool depthPass);
 
     private:
         /*  Render data  */

@@ -16,27 +16,45 @@ namespace gps {
 
     public:
         ~Model3D();
+        void cleanup();
 
-		void LoadModel(std::string fileName);
+		bool LoadModel(std::string fileName);
 
-		void LoadModel(std::string fileName, std::string basePath);
+		bool LoadModel(std::string fileName, std::string basePath);
 
-		void Draw(gps::Shader shaderProgram);
+		void Draw(gps::Shader& shaderProgram, GLuint whiteTexture, bool depthPass);
 
     private:
 		// Component meshes - group of objects
         std::vector<gps::Mesh> meshes;
-		// Associated textures
-        std::vector<gps::Texture> loadedTextures;
+
+        struct Texture {
+            std::string path;
+            bool srgb;
+            GLuint id;
+        };
+        std::vector<Texture> loadedTextures;
 
 		// Does the parsing of the .obj file and fills in the data structure
-		void ReadOBJ(std::string fileName, std::string basePath);
+		bool ReadOBJ(std::string fileName, std::string basePath);
+        static Vertex ReadVertex(const tinyobj::attrib_t& attrib, const tinyobj::index_t& index);
+        struct MaterialFields {
+            bool ambient = false;
+            bool diffuse = false;
+            bool specular = false;
+            bool emission = false;
+            bool shininess = false;
+        };
+
+        void ReadMaterialFields(const std::string& path, std::vector<MaterialFields>& fields);
+        Material ReadMaterial(const tinyobj::material_t& source, const std::string& basePath,
+                              const MaterialFields& fields);
 
 		// Retrieves a texture associated with the object - by its name and type
-		gps::Texture LoadTexture(std::string path, std::string type);
+		GLuint LoadTexture(const std::string& path, bool srgb);
 
 		// Reads the pixel data from an image file and loads it into the video memory
-		GLuint ReadTextureFromFile(const char* file_name);
+		GLuint ReadTextureFromFile(const char* file_name, bool srgb);
     };
 }
 

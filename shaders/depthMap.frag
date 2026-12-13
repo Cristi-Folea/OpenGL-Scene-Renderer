@@ -1,6 +1,8 @@
 #version 410 core
-out vec4 fColor;
+in vec2 fTexCoords;
+uniform sampler2D diffuseTexture;
+
 void main()
 {
-    fColor = vec4(1.0f);
+    if (texture(diffuseTexture, fTexCoords).a < 0.5) discard;
 }
