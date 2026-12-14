@@ -11,41 +11,26 @@
 #include <sstream>
 #include <glm/gtc/type_ptr.hpp>
 
-#define SHADER_LOG_SIZE 512
-
 namespace gps {
     std::string Shader::readShaderFile(std::string fileName) {
 
-        std::ifstream shaderFile;
-        std::string shaderString;
-        
-        //open shader file
-        shaderFile.open(fileName);
-        
-        std::stringstream shaderStringStream;
-        
-        //read shader content into stream
-        shaderStringStream << shaderFile.rdbuf();
-        
-        //close shader file
-        shaderFile.close();
-        
-        //convert stream into GLchar array
-        shaderString = shaderStringStream.str();
-        return shaderString;
+        std::ifstream shaderFile(fileName);
+        std::stringstream source;
+        source << shaderFile.rdbuf();
+        return source.str();
     }
     
     void Shader::shaderCompileLog(GLuint shaderId) {
 
         GLint success;
-        GLchar infoLog[SHADER_LOG_SIZE];
+        GLchar infoLog[512];
         
         //check compilation info
         glGetShaderiv(shaderId, GL_COMPILE_STATUS, &success);
 
         if(!success) {
 
-            glGetShaderInfoLog(shaderId, SHADER_LOG_SIZE, NULL, infoLog);
+            glGetShaderInfoLog(shaderId, sizeof(infoLog), NULL, infoLog);
             std::cout << "Shader compilation error\n" << infoLog << std::endl;
         }
     }
@@ -53,12 +38,12 @@ namespace gps {
     void Shader::shaderLinkLog(GLuint shaderProgramId) {
 
         GLint success;
-        GLchar infoLog[SHADER_LOG_SIZE];
+        GLchar infoLog[512];
         
         //check linking info
         glGetProgramiv(shaderProgramId, GL_LINK_STATUS, &success);
         if(!success) {
-            glGetProgramInfoLog(shaderProgram, SHADER_LOG_SIZE, NULL, infoLog);
+            glGetProgramInfoLog(shaderProgram, sizeof(infoLog), NULL, infoLog);
             std::cout << "Shader linking error\n" << infoLog << std::endl;
         }
     }

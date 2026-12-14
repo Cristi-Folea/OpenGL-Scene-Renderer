@@ -10,7 +10,7 @@ namespace gps {
         glBindTexture(GL_TEXTURE_CUBE_MAP, texture);
 
         int size = 0;
-        for (int i = 0; i < CUBEMAP_FACE_COUNT; i++) {
+        for (int i = 0; i < gps::cubemapFaces; i++) {
             std::string path = folder + faces[i];
             int width, height, channels;
             unsigned char* pixels = stbi_load(path.c_str(), &width, &height, &channels, STBI_rgb_alpha);
@@ -39,8 +39,8 @@ namespace gps {
         glEnable(GL_TEXTURE_CUBE_MAP_SEAMLESS);
         shader.loadShader("../shaders/skybox.vert", "../shaders/skybox.frag");
         shader.useShaderProgram();
-        shader.setInt("dayMap", SKY_DAY_UNIT);
-        shader.setInt("nightMap", SKY_NIGHT_UNIT);
+        shader.setInt("dayMap", 0);
+        shader.setInt("nightMap", 1);
 
         return loadCubemap(dayMap, "../textures/skybox/day/") &&
                loadCubemap(nightMap, "../textures/skybox/night/");
@@ -57,9 +57,9 @@ namespace gps {
         shader.setBool("fogEnabled", fogColor != nullptr);
         if (fogColor) shader.setVec3("fogColor", *fogColor);
 
-        glActiveTexture(GL_TEXTURE0 + SKY_DAY_UNIT);
+        glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_CUBE_MAP, dayMap);
-        glActiveTexture(GL_TEXTURE0 + SKY_NIGHT_UNIT);
+        glActiveTexture(GL_TEXTURE1);
         glBindTexture(GL_TEXTURE_CUBE_MAP, nightMap);
         glActiveTexture(GL_TEXTURE0);
 

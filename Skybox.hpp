@@ -1,11 +1,8 @@
 #pragma once
 #include "Shader.hpp"
 
-#define CUBEMAP_FACE_COUNT 6
-#define SKY_DAY_UNIT 0
-#define SKY_NIGHT_UNIT 1
-
 namespace gps {
+    constexpr int cubemapFaces = 6;
     class Skybox {
     public:
         bool init();

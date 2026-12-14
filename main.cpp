@@ -14,32 +14,10 @@
     #include <GL/glew.h>
 #endif
 
-#define OBJECTS_PATH "../objects/"
-#define SCENE_SCALE 0.5f
-
-// Centrele din OBJ, inainte de scalare
-#define COW_CENTER glm::vec3(50.5f, 31.92f, -3.13f)
-#define SHIP_CENTER glm::vec3(-8.125f, 6.795f, 111.127f)
-#define SHIP_LEVEL_DEGREES -21.0f
-#define HOVER_HEIGHT 100.0f
-#define HOVER_AMPLITUDE 1.8f
-#define HOVER_SPEED 1.4f   // radiani/secunda
-#define SHIP_SPIN_SPEED 0.35f
-#define COW_TILT_DEGREES 24.0f
-#define BEAM_FADE_SECONDS 0.6f
-#define LIFT_SECONDS 5.0f
-#define LIFT_END (BEAM_FADE_SECONDS + LIFT_SECONDS)
-#define BEAM_SEGMENTS 64
-#define BEAM_BASE_OFFSET 12.0f
-#define LIGHT_OFFSET 13.0f
-
-#define SHADERS_PATH "../shaders/"
-
 #include <GLFW/glfw3.h>
 
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
-#include <glm/gtc/matrix_inverse.hpp>
 
 #include "Shader.hpp"
 #include "Skybox.hpp"
@@ -48,39 +26,33 @@
 #include "Camera.hpp"
 
 #include <iostream>
+#include <iterator>
 
-// Fereastra si randare
-#define INITIAL_WINDOW_WIDTH 800
-#define INITIAL_WINDOW_HEIGHT 600
-#define OPENGL_MAJOR_VERSION 4
-#define OPENGL_MINOR_VERSION 1
-#define MSAA_SAMPLES 4
-#define VSYNC_INTERVAL 1
-#define BACKGROUND_GRAY 0.3f
+#define SCENE_SCALE 0.5f
+constexpr float GRASS_DENSITY = 4.0f; // fire pe unitatea de suprafata
+#define LIFT_SECONDS 5.0f
+#define TRANSITION_SECONDS 5.0f // zi/noapte
+#define SHADOW_WIDTH 2048
+#define SHADOW_HEIGHT SHADOW_WIDTH
+#define POINT_SHADOW_SIZE 512
+
+// Centrele din OBJ, inainte de scalare.
+const glm::vec3 cowCenter(50.5f, 31.92f, -3.13f);
+const glm::vec3 shipCenter(-8.125f, 6.795f, 111.127f);
+constexpr float beamFade = 0.6f; // secunde
+constexpr float liftEnd = beamFade + LIFT_SECONDS;
 
 // WINDOW:
-int glWindowWidth = INITIAL_WINDOW_WIDTH;
-int glWindowHeight = INITIAL_WINDOW_HEIGHT;
+int glWindowWidth = 800;
+int glWindowHeight = 600;
 int retina_width, retina_height;
 GLFWwindow* glWindow = NULL;
 
 glm::mat4 view;
 glm::mat4 projection;
+constexpr float cameraNear = 0.1f;
 
-// Scena si rotatie (grade pe cadru)
-#define TRANSITION_SECONDS 5.0f
-#define SUN_ELEVATION_DEGREES 35.0f
-#define SUNLIGHT_COLOR glm::vec3(1.0f, 0.96f, 0.86f)
-#define MOONLIGHT_COLOR glm::vec3(0.09f, 0.14f, 0.25f)
-#define DAY_AMBIENT_COLOR glm::vec3(0.21f, 0.22f, 0.25f)
-#define NIGHT_AMBIENT_COLOR glm::vec3(0.023f, 0.036f, 0.072f)
-#define DAY_FOG_COLOR glm::vec3(0.52f, 0.65f, 0.78f)
-#define NIGHT_FOG_COLOR glm::vec3(0.016f, 0.033f, 0.069f)
-
-#define INITIAL_LIGHT_ANGLE 0.0f
-#define LIGHT_ROTATION_STEP 1.0f
-
-float lightAngle = INITIAL_LIGHT_ANGLE;
+float lightAngle = 0.0f; // grade
 gps::Skybox skybox;
 gps::Bloom bloom;
 float liftTime = -1.0f; // Inainte de prima apasare pe B.
@@ -102,11 +74,13 @@ RenderMode renderMode = RenderMode::Smooth;
 
 // CAMERA:
 gps::Camera camera(
-				CAMERA_START_POSITION * SCENE_SCALE,
-				CAMERA_START_TARGET * SCENE_SCALE,
+				glm::vec3(-30, 116, 178) * SCENE_SCALE,
+				glm::vec3(-26, 19, 40) * SCENE_SCALE,
 				glm::vec3(0.0f, 1.0f, 0.0f));
 float cameraSpeed = INITIAL_CAMERA_SPEED;
 float fov = INITIAL_FOV;
+int tourFrame = -1; // -1 pentru control manual
+float frameTime = 0.0f;
 
 // TIMP:
 float deltaTime = 0.0f;
@@ -123,37 +97,24 @@ bool pressedKeys[GLFW_KEY_LAST + 1];
 
 // SHADERS:
 gps::Shader sceneShader;
-gps::Shader shadowShader;
+gps::Shader depthMapShader;
+constexpr int shadowUnit = 3, pointShadowUnit = 4;
 
-// Umbre: rezolutia unei fete si distantele pana la sfarsitul cascadelor
-#define SHADOW_MAP_SIZE 2048
-#define CASCADE_COUNT 4          // Acelasi numar in shaderStart.frag.
-#define CASCADE_NEAR_END 15.0f
-#define CASCADE_MIDDLE_END 60.0f
-#define CASCADE_FAR_END 250.0f
-#define CASCADE_BLEND_START 0.9f   // Ultimele 10% se suprapun.
-#define SHADOW_TEXTURE_UNIT 3
-#define POINT_SHADOW_UNIT 4
-#define HEADLIGHT_COUNT 4
-#define POINT_SHADOW_SIZE 512
-#define CUBE_FACE_FOV 90.0f
-#define UFO_SHADOW_FAR 240.0f // unitati OBJ
-#define POINT_SHADOW_NEAR 0.1f
-#define HEADLIGHT_FAR 75.0f
-
-// Pozitii putin in fata sticlei, in coordonatele OBJ.
-const glm::vec3 headlights[HEADLIGHT_COUNT] = {
+// Pozitii putin in fata sticlei
+const glm::vec3 headlights[] = {
     {-106.44f, 30.55f, 47.13f}, {-109.93f, 30.39f, 55.28f},
     {-79.58f, 29.55f, 19.84f}, {-86.92f, 29.39f, 24.74f}
 };
+constexpr int headlightCount = std::size(headlights);
+constexpr float headlightFar = 75.0f, ufoShadowFar = 240.0f; // unitati OBJ
 GLuint pointShadowMaps = 0;
 gps::Shader pointShadowShader;
 
 GLuint shadowMapFBO; // buffer de shadow maps
 GLuint depthMapTexture; // textura pentru shadow maps
-const float cascadeEnd[CASCADE_COUNT] = {CASCADE_NEAR_END, CASCADE_MIDDLE_END, CASCADE_FAR_END, FAR_PLANE};
-glm::mat4 lightMatrices[CASCADE_COUNT]; // matricile de lumini pentru fiecare cascada
-float depthPerTexel[CASCADE_COUNT];
+const float cascadeEnd[] = {80.0f, 300.0f, 500.0f, FAR_PLANE};
+constexpr int cascadeCount = std::size(cascadeEnd);
+glm::mat4 lightSpaceTrMatrix[cascadeCount]; // matricile de lumini pentru fiecare cascada
 bool showCascades = false;
 
 GLenum glCheckError_(const char *file, int line) {
@@ -195,21 +156,20 @@ bool initObjects() {
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, white);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
     glBindTexture(GL_TEXTURE_2D, 0);
-    return ground.LoadModel(OBJECTS_PATH "project/Terrain/Teren_UFO.obj") &&
-           mountain.LoadModel(OBJECTS_PATH "project/Munte/Teren_UFO.obj") &&
-           rocks.LoadModel(OBJECTS_PATH "project/Rocks/Teren_UFO.obj") &&
-           cow.LoadModel(OBJECTS_PATH "project/Cow/Teren_UFO.obj") &&
-           ufo.LoadModel(OBJECTS_PATH "project/UFO/Teren_UFO.obj") &&
-           van1.LoadModel(OBJECTS_PATH "project/Van1/Teren_UFO.obj") &&
-           van2.LoadModel(OBJECTS_PATH "project/Van2/Teren_UFO.obj") &&
-           tablet.LoadModel(OBJECTS_PATH "project/Tablet/Teren_UFO.obj") &&
-           trees.LoadModel(OBJECTS_PATH "project/Trees/Teren_UFO.obj") &&
-           grass.LoadModel(OBJECTS_PATH "project/Grass/Teren_UFO.obj");
+    return ground.LoadModel("../objects/project/Terrain/Teren_UFO.obj") &&
+           mountain.LoadModel("../objects/project/Munte/Teren_UFO.obj") &&
+           rocks.LoadModel("../objects/project/Rocks/Teren_UFO.obj") &&
+           cow.LoadModel("../objects/project/Cow/Teren_UFO.obj") &&
+           ufo.LoadModel("../objects/project/UFO/Teren_UFO.obj") &&
+           van1.LoadModel("../objects/project/Van1/Teren_UFO.obj") &&
+           van2.LoadModel("../objects/project/Van2/Teren_UFO.obj") &&
+           tablet.LoadModel("../objects/project/Tablet/Teren_UFO.obj") &&
+           trees.LoadModel("../objects/project/Trees/Teren_UFO.obj");
 }
 
 void updateProjection() {
     float aspectRatio = (float)retina_width / retina_height;
-    projection = glm::perspective(glm::radians(fov), aspectRatio, NEAR_PLANE, FAR_PLANE);
+    projection = glm::perspective(glm::radians(fov), aspectRatio, cameraNear, FAR_PLANE);
     sceneShader.useShaderProgram();
     sceneShader.setMat4("projection", projection);
 }
@@ -225,6 +185,16 @@ void frameBufferResizeCallback(GLFWwindow* window, int width, int height) {
 }
 
 void keyboardCallback(GLFWwindow* window, int key, int scancode, int action, int mode) {
+    if (key == GLFW_KEY_ENTER && action == GLFW_PRESS) {
+        if (tourFrame == -1) {
+            tourFrame = 0;
+            frameTime = 0.0f;
+            liftTime = -1.0f;
+        } else {
+            tourFrame = -1;
+        }
+    }
+
 	if (key == GLFW_KEY_ESCAPE && action == GLFW_PRESS)
 		glfwSetWindowShouldClose(window, GL_TRUE);
 
@@ -232,7 +202,7 @@ void keyboardCallback(GLFWwindow* window, int key, int scancode, int action, int
         isNight = !isNight;
 
     if (key == GLFW_KEY_B && action == GLFW_PRESS) {
-        if (liftTime < 0.0f || liftTime >= LIFT_END + BEAM_FADE_SECONDS)
+        if (liftTime < 0.0f || liftTime >= liftEnd + beamFade)
             liftTime = 0.0f;
     }
 
@@ -251,7 +221,7 @@ void keyboardCallback(GLFWwindow* window, int key, int scancode, int action, int
     }
 	if (key == GLFW_KEY_LEFT_SHIFT) {
 		if (action == GLFW_PRESS)
-			cameraSpeed = SPRINT_MULTIPLIER * INITIAL_CAMERA_SPEED;
+			cameraSpeed = 2.0f * INITIAL_CAMERA_SPEED;
 		else
 			cameraSpeed = INITIAL_CAMERA_SPEED;
 	}
@@ -282,24 +252,63 @@ void mouseCallback(GLFWwindow* window, double xpos, double ypos) {
 	xoffset *= MOUSE_SENSITIVITY;
 	yoffset *= MOUSE_SENSITIVITY;
 
-	camera.rotate(xoffset,yoffset);
+    if (tourFrame == -1)
+        camera.rotate(xoffset, yoffset);
 
 }
 
 void scrollCallback(GLFWwindow* window, double xoffset, double yoffset) {
-    fov = glm::clamp(fov - (float)yoffset, MIN_FOV, MAX_FOV);
+    fov = glm::clamp(fov - (float)yoffset, 1.0f, 90.0f);
     updateProjection();
+}
+
+void updateTour() {
+    // Pozitia camerei si punctul spre care priveste, in coordonate OBJ.
+    enum Action { None, Night, Abduction };
+    struct Frame {
+        glm::vec3 eye, target;
+        Action onArrival = None;
+    };
+    static const Frame path[] = {
+        {{-30, 116, 178}, {-26, 19, 40}},
+        {{-47, 60, 78}, {-108, 33, 30}, Night},
+        {{-54, 46, 19}, {-94, 33, 14}},
+        {{5, 47, 37}, cowCenter, Abduction},
+        {{110, 84, 53}, cowCenter + glm::vec3(0, 100, 0)},
+        {{-30, 116, 178}, {-26, 19, 40}}
+    };
+    constexpr float seconds = 5.5f;
+    frameTime += deltaTime;
+    const Frame& from = path[tourFrame];
+    const Frame& to = path[tourFrame + 1];
+    float t = glm::smoothstep(0.0f, seconds, frameTime);
+    glm::vec3 eye = glm::mix(from.eye, to.eye, t);
+    glm::vec3 target = glm::mix(from.target, to.target, t);
+    camera = gps::Camera(eye * SCENE_SCALE, target * SCENE_SCALE, glm::vec3(0, 1, 0));
+
+    if (frameTime < seconds) return;
+
+    if (to.onArrival == Night) isNight = true;
+    if (to.onArrival == Abduction) liftTime = 0.0f;
+    frameTime -= seconds;
+    ++tourFrame;
+    if (tourFrame == std::size(path) - 1) tourFrame = -1;
 }
 
 void processMovement()
 {
 	if (pressedKeys[GLFW_KEY_J]) {
-		lightAngle -= LIGHT_ROTATION_STEP;
+		lightAngle -= 1.0f;
 	}
 
 	if (pressedKeys[GLFW_KEY_L]) {
-		lightAngle += LIGHT_ROTATION_STEP;
+		lightAngle += 1.0f;
 	}
+
+    if (tourFrame != -1) {
+        updateTour();
+        return;
+    }
 
 	if (pressedKeys[GLFW_KEY_W]) {
 		camera.move(gps::MOVE_FORWARD, cameraSpeed);
@@ -333,11 +342,10 @@ bool initOpenGLWindow()
 		return false;
 	}
 
-	glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, OPENGL_MAJOR_VERSION);
-	glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, OPENGL_MINOR_VERSION);
+	glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 4);
+	glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 1);
 	glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GL_TRUE);
 	glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
-
 
     //window scaling for HiDPI displays
     glfwWindowHint(GLFW_SCALE_TO_MONITOR, GLFW_TRUE);
@@ -346,7 +354,7 @@ bool initOpenGLWindow()
     glfwWindowHint(GLFW_SRGB_CAPABLE, GLFW_TRUE);
 
     //for antialising
-    glfwWindowHint(GLFW_SAMPLES, MSAA_SAMPLES);
+    glfwWindowHint(GLFW_SAMPLES, 4);
 
 	glWindow = glfwCreateWindow(glWindowWidth, glWindowHeight, "OpenGL Shader Example", NULL, NULL);
 	if (!glWindow) {
@@ -363,7 +371,7 @@ bool initOpenGLWindow()
 	glfwSetFramebufferSizeCallback(glWindow, frameBufferResizeCallback);
 	glfwMakeContextCurrent(glWindow);
 
-	glfwSwapInterval(VSYNC_INTERVAL);
+	glfwSwapInterval(1);
 
 #if not defined (__APPLE__)
     // start GLEW extension handler
@@ -385,7 +393,7 @@ bool initOpenGLWindow()
 
 void initOpenGLState()
 {
-	glClearColor(BACKGROUND_GRAY, BACKGROUND_GRAY, BACKGROUND_GRAY, 1.0f);
+	glClearColor(0.3f, 0.3f, 0.3f, 1.0f);
 	glViewport(0, 0, retina_width, retina_height);
 
 	glEnable(GL_DEPTH_TEST); // enable depth-testing
@@ -398,49 +406,50 @@ void initOpenGLState()
 }
 
 void initShaders() {
-    beamShader.loadShader(SHADERS_PATH "beam.vert", SHADERS_PATH "beam.frag");
+    beamShader.loadShader("../shaders/beam.vert", "../shaders/beam.frag");
     glGenVertexArrays(1, &emptyVAO);
-    sceneShader.loadShader(SHADERS_PATH "shaderStart.vert", SHADERS_PATH "shaderStart.frag");
-    pointShadowShader.loadShader(SHADERS_PATH "depthMap.vert", SHADERS_PATH "headlightDepth.frag");
+    sceneShader.loadShader("../shaders/shaderStart.vert", "../shaders/shaderStart.frag");
+    pointShadowShader.loadShader("../shaders/depthMap.vert", "../shaders/headlightDepth.frag");
     pointShadowShader.useShaderProgram();
     pointShadowShader.setFloat("alphaCutoff", ALPHA_CUTOFF);
-    pointShadowShader.setInt("diffuseTexture", DIFFUSE_TEXTURE_UNIT);
+    pointShadowShader.setInt("diffuseTexture", diffuseUnit);
 
-    shadowShader.loadShader(SHADERS_PATH "depthMap.vert", SHADERS_PATH "depthMap.frag");
+    depthMapShader.loadShader("../shaders/depthMap.vert", "../shaders/depthMap.frag");
 
-    shadowShader.useShaderProgram();
-    shadowShader.setFloat("alphaCutoff", ALPHA_CUTOFF);
-    shadowShader.setInt("diffuseTexture", DIFFUSE_TEXTURE_UNIT);
+    depthMapShader.useShaderProgram();
+    depthMapShader.setFloat("alphaCutoff", ALPHA_CUTOFF);
+    depthMapShader.setInt("diffuseTexture", diffuseUnit);
 
     sceneShader.useShaderProgram();
     sceneShader.setFloat("alphaCutoff", ALPHA_CUTOFF);
-    sceneShader.setFloat("cascadeBlendStart", CASCADE_BLEND_START);
-    sceneShader.setInt("diffuseTexture", DIFFUSE_TEXTURE_UNIT);
-    sceneShader.setInt("specularTexture", SPECULAR_TEXTURE_UNIT);
-    sceneShader.setInt("emissionTexture", EMISSION_TEXTURE_UNIT);
-    sceneShader.setInt("shadowMap", SHADOW_TEXTURE_UNIT);
-    sceneShader.setInt("pointShadowMaps", POINT_SHADOW_UNIT);
-    sceneShader.setFloat("ufoShadowFar", UFO_SHADOW_FAR);
-    sceneShader.setFloat("headlightFar", HEADLIGHT_FAR);
-    for (int i = 0; i < HEADLIGHT_COUNT; i++) {
+    sceneShader.setFloat("sceneScale", SCENE_SCALE);
+    sceneShader.setVec3("shipCenter", shipCenter);
+    sceneShader.setInt("diffuseTexture", diffuseUnit);
+    sceneShader.setInt("specularTexture", specularUnit);
+    sceneShader.setInt("emissionTexture", emissionUnit);
+    sceneShader.setInt("shadowMap", shadowUnit);
+    sceneShader.setInt("pointShadowMaps", pointShadowUnit);
+    sceneShader.setFloat("ufoShadowFar", ufoShadowFar);
+    sceneShader.setFloat("headlightFar", headlightFar);
+    for (int i = 0; i < headlightCount; i++) {
         std::string name = "headlights[" + std::to_string(i) + "]";
         sceneShader.setVec3(name.c_str(), headlights[i]);
     }
-    sceneShader.setFloatArray("cascadeEnd[0]", cascadeEnd, CASCADE_COUNT);
+    sceneShader.setFloatArray("cascadeEnd[0]", cascadeEnd, cascadeCount);
 }
 
 bool initFBO() {
-    // Each layer stores the depth map for one camera range.
+
     glGenTextures(1, &depthMapTexture);
     glBindTexture(GL_TEXTURE_2D_ARRAY, depthMapTexture);
-    glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_DEPTH_COMPONENT, SHADOW_MAP_SIZE, SHADOW_MAP_SIZE,
-                 CASCADE_COUNT, 0, GL_DEPTH_COMPONENT, GL_FLOAT, nullptr);
+    glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_DEPTH_COMPONENT, SHADOW_WIDTH, SHADOW_HEIGHT,
+                 cascadeCount, 0, GL_DEPTH_COMPONENT, GL_FLOAT, nullptr);
     glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_BORDER);
     glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_BORDER);
-    float border[] = {1, 1, 1, 1};
-    glTexParameterfv(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_BORDER_COLOR, border);
+    float borderColor[] = {1, 1, 1, 1};
+    glTexParameterfv(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_BORDER_COLOR, borderColor);
 
     glGenFramebuffers(1, &shadowMapFBO);
     glBindFramebuffer(GL_FRAMEBUFFER, shadowMapFBO);
@@ -454,11 +463,9 @@ bool initFBO() {
 }
 
 // calculeaza matrice de transformare in spatiul luminii per cascada
-void updateCascade(int i, const glm::mat4& lightView, const glm::mat4& cameraToLight) {
+glm::mat4 computeLightSpaceTrMatrix(int i, const glm::mat4& lightView, const glm::mat4& cameraToLight) {
 
-    float start = NEAR_PLANE;
-    if (i > 0)
-        start = cascadeEnd[i - 1] * CASCADE_BLEND_START;
+    float start = i == 0 ? cameraNear : cascadeEnd[i - 1];
     float end = cascadeEnd[i];
     float middle = (start + end) / 2.0f;
 
@@ -468,56 +475,50 @@ void updateCascade(int i, const glm::mat4& lightView, const glm::mat4& cameraToL
     float radius = glm::length(glm::vec3(halfWidth, halfHeight, end - middle));
 
     glm::vec4 center = cameraToLight * glm::vec4(0, 0, -middle, 1);
-    float texel = 2.0f * radius / SHADOW_MAP_SIZE;
-    float nearPlane = -center.z - radius;
-    float farPlane = -center.z + radius;
-    depthPerTexel[i] = texel / (farPlane - nearPlane);
+    float near_plane = -center.z - radius;
+    float far_plane = -center.z + radius;
     glm::mat4 lightProjection = glm::ortho(center.x - radius, center.x + radius,
                                            center.y - radius, center.y + radius,
-                                           nearPlane, farPlane);
-    lightMatrices[i] = lightProjection * lightView;
+                                           near_plane, far_plane);
+    return lightProjection * lightView;
 }
 
 void drawObject(gps::Model3D& object, gps::Shader& shader, const glm::mat4& model, bool depthPass) {
     shader.setMat4("model", model);
-    if (!depthPass) {
-        glm::mat3 normalMatrix = glm::inverseTranspose(glm::mat3(view * model));
-        shader.setMat3("normalMatrix", normalMatrix);
-    }
     object.Draw(shader, whiteTexture, depthPass);
 }
 
-// Aceleasi transformari pentru imagine si pentru fiecare cascada de umbre.
 void updateAbduction() {
     if (liftTime >= 0.0f)
         liftTime += deltaTime;
 
-    float lift = glm::smoothstep(BEAM_FADE_SECONDS, LIFT_END, liftTime);
-    beamStrength = glm::smoothstep(0.0f, BEAM_FADE_SECONDS, liftTime)
-                 - glm::smoothstep(LIFT_END, LIFT_END + BEAM_FADE_SECONDS, liftTime);
+    float lift = glm::smoothstep(beamFade, liftEnd, liftTime);
+    beamStrength = glm::smoothstep(0.0f, beamFade, liftTime)
+                 - glm::smoothstep(liftEnd, liftEnd + beamFade, liftTime);
 
-    shipPosition = COW_CENTER;
-    shipPosition.y += HOVER_HEIGHT + HOVER_AMPLITUDE * glm::sin(lastFrame * HOVER_SPEED);
+    shipPosition = cowCenter;
+    float hover = 1.8f * glm::sin(lastFrame * 1.4f);
+    shipPosition.y += 100.0f + hover;
 
-    // Mutam centrul OZN-ului la origine, il indreptam si il rotim deasupra vacii.
+
     glm::mat4 scene = glm::scale(glm::mat4(1.0f), glm::vec3(SCENE_SCALE));
     flyingShipModel = glm::translate(scene, shipPosition);
-    flyingShipModel = glm::rotate(flyingShipModel, lastFrame * SHIP_SPIN_SPEED, glm::vec3(0, 1, 0));
-    flyingShipModel = glm::rotate(flyingShipModel, glm::radians(SHIP_LEVEL_DEGREES), glm::vec3(0, 0, 1));
-    flyingShipModel = glm::translate(flyingShipModel, -SHIP_CENTER);
+    flyingShipModel = glm::rotate(flyingShipModel, lastFrame * 0.35f, glm::vec3(0, 1, 0));
+    flyingShipModel = glm::rotate(flyingShipModel, glm::radians(-21.0f), glm::vec3(0, 0, 1));
+    flyingShipModel = glm::translate(flyingShipModel, -shipCenter);
 
-    glm::vec3 position = glm::mix(COW_CENTER, shipPosition, lift);
+    glm::vec3 position = glm::mix(cowCenter, shipPosition, lift);
     cowModel = glm::translate(scene, position);
-    cowModel = glm::rotate(cowModel, glm::radians(COW_TILT_DEGREES) * lift, glm::vec3(0, 0, 1));
-    cowModel = glm::translate(cowModel, -COW_CENTER);
+    cowModel = glm::rotate(cowModel, glm::radians(24.0f) * lift, glm::vec3(0, 0, 1));
+    cowModel = glm::translate(cowModel, -cowCenter);
 }
 
-void drawObjects(gps::Shader& shader, bool depthPass) {
+void RenderTheScene(gps::Shader& shader, bool depthPass) {
     glm::mat4 model = glm::scale(glm::mat4(1.0f), glm::vec3(SCENE_SCALE));
     drawObject(ground, shader, model, depthPass);
     drawObject(mountain, shader, model, depthPass);
     drawObject(rocks, shader, model, depthPass);
-    if (liftTime < LIFT_END)
+    if (liftTime < liftEnd)
         drawObject(cow, shader, cowModel, depthPass);
     if (!depthPass) shader.setBool("isUfo", true);
     drawObject(ufo, shader, model, depthPass);
@@ -526,11 +527,15 @@ void drawObjects(gps::Shader& shader, bool depthPass) {
     drawObject(van1, shader, model, depthPass);
     drawObject(van2, shader, model, depthPass);
     drawObject(tablet, shader, model, depthPass);
-    // Frunzele sunt plane si trebuie vazute din ambele parti.
+    // Frunzele sunt plane si trebuie vazute din ambele parti
     glDisable(GL_CULL_FACE);
     drawObject(trees, shader, model, depthPass);
+    if (!depthPass) {
+        shader.setBool("isGrass", true);
+        drawObject(grass, shader, model, false);
+        shader.setBool("isGrass", false);
+    }
     glEnable(GL_CULL_FACE);
-    drawObject(grass, shader, model, depthPass);
 }
 
 bool renderPointShadow(int index, glm::vec3 position, float farPlane) {
@@ -544,15 +549,15 @@ bool renderPointShadow(int index, glm::vec3 position, float farPlane) {
 
     position *= SCENE_SCALE;
     farPlane *= SCENE_SCALE;
-    glm::mat4 projection = glm::perspective(glm::radians(CUBE_FACE_FOV), 1.0f,
-                                            POINT_SHADOW_NEAR * SCENE_SCALE, farPlane);
+    glm::mat4 projection = glm::perspective(glm::radians(90.0f), 1.0f,
+                                            0.1f * SCENE_SCALE, farPlane);
     pointShadowShader.useShaderProgram();
     pointShadowShader.setFloat("farPlane", farPlane);
     glViewport(0, 0, POINT_SHADOW_SIZE, POINT_SHADOW_SIZE);
     glBindFramebuffer(GL_FRAMEBUFFER, shadowMapFBO);
     pointShadowShader.setVec3("lightPosition", position);
-    for (int face = 0; face < CUBEMAP_FACE_COUNT; face++) {
-        int layer = index * CUBEMAP_FACE_COUNT + face;
+    for (int face = 0; face < gps::cubemapFaces; face++) {
+        int layer = index * gps::cubemapFaces + face;
         glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, pointShadowMaps, 0, layer);
         if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
             glBindFramebuffer(GL_FRAMEBUFFER, 0);
@@ -561,7 +566,7 @@ bool renderPointShadow(int index, glm::vec3 position, float farPlane) {
         glClear(GL_DEPTH_BUFFER_BIT);
         glm::mat4 lightView = glm::lookAt(position, position + directions[face], up[face]);
         pointShadowShader.setMat4("lightSpaceTrMatrix", projection * lightView);
-        drawObjects(pointShadowShader, true);
+        RenderTheScene(pointShadowShader, true);
     }
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     return true;
@@ -569,76 +574,79 @@ bool renderPointShadow(int index, glm::vec3 position, float farPlane) {
 
 bool initPointShadows() {
     glGenTextures(1, &pointShadowMaps);
-    glActiveTexture(GL_TEXTURE0 + POINT_SHADOW_UNIT);
+    glActiveTexture(GL_TEXTURE0 + pointShadowUnit);
     glBindTexture(GL_TEXTURE_CUBE_MAP_ARRAY, pointShadowMaps);
     glTexImage3D(GL_TEXTURE_CUBE_MAP_ARRAY, 0, GL_DEPTH_COMPONENT24,
-                 POINT_SHADOW_SIZE, POINT_SHADOW_SIZE, (HEADLIGHT_COUNT + 1) * CUBEMAP_FACE_COUNT,
+                 POINT_SHADOW_SIZE, POINT_SHADOW_SIZE, (headlightCount + 1) * gps::cubemapFaces,
                  0, GL_DEPTH_COMPONENT, GL_FLOAT, nullptr);
     glTexParameteri(GL_TEXTURE_CUBE_MAP_ARRAY, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_CUBE_MAP_ARRAY, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_CUBE_MAP_ARRAY, GL_TEXTURE_COMPARE_MODE, GL_COMPARE_REF_TO_TEXTURE);
     glEnable(GL_TEXTURE_CUBE_MAP_SEAMLESS);
 
-    // Farurile sunt fixe. Ultimul cubemap este rezervat OZN-ului.
-    for (int i = 0; i < HEADLIGHT_COUNT; i++)
-        if (!renderPointShadow(i, headlights[i], HEADLIGHT_FAR))
+    for (int i = 0; i < headlightCount; i++)
+        if (!renderPointShadow(i, headlights[i], headlightFar))
             return false;
     return true;
 }
 
-void renderShadowPass(const glm::vec3& direction) {
-    glm::mat4 lightView = glm::lookAt(glm::vec3(0), -direction, glm::vec3(0, 1, 0));
+void renderShadowPass(const glm::vec3& lightDir) {
+    glm::mat4 lightView = glm::lookAt(lightDir, glm::vec3(0.0f), glm::vec3(0.0f, 1.0f, 0.0f));
     glm::mat4 cameraToLight = lightView * glm::inverse(view);
 
     glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
-    shadowShader.useShaderProgram();
-    glViewport(0, 0, SHADOW_MAP_SIZE, SHADOW_MAP_SIZE);
+    depthMapShader.useShaderProgram();
+    glViewport(0, 0, SHADOW_WIDTH, SHADOW_HEIGHT);
     glBindFramebuffer(GL_FRAMEBUFFER, shadowMapFBO);
     // Pastreaza si obiectele dinspre lumina care arunca umbre in cascada.
     glEnable(GL_DEPTH_CLAMP);
-    for (int i = 0; i < CASCADE_COUNT; i++) {
-        updateCascade(i, lightView, cameraToLight);
+    for (int i = 0; i < cascadeCount; i++) {
+        lightSpaceTrMatrix[i] = computeLightSpaceTrMatrix(i, lightView, cameraToLight);
         glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, depthMapTexture, 0, i);
         glClear(GL_DEPTH_BUFFER_BIT);
-        shadowShader.setMat4("lightSpaceTrMatrix", lightMatrices[i]);
-        drawObjects(shadowShader, true);
+        depthMapShader.setMat4("lightSpaceTrMatrix", lightSpaceTrMatrix[i]);
+        RenderTheScene(depthMapShader, true);
     }
     glDisable(GL_DEPTH_CLAMP);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
 }
 
-void renderMainPass(const glm::vec3& direction, const glm::vec3& fogColor, const glm::vec3& shipLight) {
+void renderMainPass(const glm::vec3& lightDir, const glm::vec3& fogColor, const glm::vec3& shipLight) {
     glViewport(0, 0, retina_width, retina_height);
-    glPolygonMode(GL_FRONT_AND_BACK, renderMode == RenderMode::Wireframe ? GL_LINE : GL_FILL);
-    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
-    sceneShader.useShaderProgram();
+	switch (renderMode) {
+		case RenderMode::Flat: glPolygonMode(GL_FRONT_AND_BACK, GL_POINT); break;
+		case RenderMode::Wireframe: glPolygonMode(GL_FRONT_AND_BACK, GL_LINE); break;
+		case RenderMode::Smooth: glPolygonMode(GL_FRONT_AND_BACK, GL_FILL); break;
+	}
+
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
     // Lumina scade pana la orizont, apoi creste din directia opusa.
     float strength = abs(1.0f - 2.0f * nightFactor);
-    glm::vec3 lightColor = nightFactor < 0.5f ? SUNLIGHT_COLOR : MOONLIGHT_COLOR;
-    glm::vec3 ambient = glm::mix(DAY_AMBIENT_COLOR, NIGHT_AMBIENT_COLOR, nightFactor);
+    glm::vec3 lightColor = nightFactor < 0.5f ? glm::vec3(1.0f, 0.96f, 0.86f): glm::vec3(0.09f, 0.14f, 0.25f);
+    glm::vec3 ambient = glm::mix(glm::vec3(0.21f, 0.22f, 0.25f), glm::vec3(0.023f, 0.036f, 0.072f), nightFactor);
+    glActiveTexture(GL_TEXTURE0 + shadowUnit);
+    glBindTexture(GL_TEXTURE_2D_ARRAY, depthMapTexture);
+    glActiveTexture(GL_TEXTURE0 + pointShadowUnit);
+    glBindTexture(GL_TEXTURE_CUBE_MAP_ARRAY, pointShadowMaps);
+
+    sceneShader.useShaderProgram();
     sceneShader.setBool("flatShading", renderMode == RenderMode::Flat);
     sceneShader.setBool("fogEnabled", fogEnabled);
     sceneShader.setVec3("fogColor", fogColor);
     sceneShader.setFloat("vanLights", nightFactor);
-    sceneShader.setFloat("sceneScale", SCENE_SCALE);
     sceneShader.setFloat("time", lastFrame);
     sceneShader.setVec3("shipLight", shipLight);
     sceneShader.setFloat("beamStrength", beamStrength);
     sceneShader.setVec3("ambientColor", ambient);
     sceneShader.setVec3("lightColor", lightColor * strength);
     sceneShader.setMat4("view", view);
-    sceneShader.setVec3("lightDir", glm::mat3(view) * direction);
-    sceneShader.setMat4Array("lightMatrices[0]", lightMatrices, CASCADE_COUNT);
-    sceneShader.setFloatArray("depthPerTexel[0]", depthPerTexel, CASCADE_COUNT);
+    sceneShader.setVec3("lightDir", lightDir);
+    sceneShader.setVec3("cameraPosition", camera.getPosition());
+    sceneShader.setMat4Array("lightSpaceTrMatrix[0]", lightSpaceTrMatrix, cascadeCount);
     sceneShader.setBool("showCascades", showCascades);
-
-    glActiveTexture(GL_TEXTURE0 + SHADOW_TEXTURE_UNIT);
-    glBindTexture(GL_TEXTURE_2D_ARRAY, depthMapTexture);
-    glActiveTexture(GL_TEXTURE0 + POINT_SHADOW_UNIT);
-    glBindTexture(GL_TEXTURE_CUBE_MAP_ARRAY, pointShadowMaps);
-    drawObjects(sceneShader, false);
+    RenderTheScene(sceneShader, false);
 }
 
 void updateDayNight() {
@@ -647,7 +655,7 @@ void updateDayNight() {
 }
 
 glm::vec3 getSunDirection() {
-    float elevation = glm::radians(SUN_ELEVATION_DEGREES * (1.0f - 2.0f * nightFactor));
+    float elevation = glm::radians(35.0f * (1.0f - 2.0f * nightFactor));
     float angle = glm::radians(lightAngle);
     return glm::vec3(glm::sin(angle) * glm::cos(elevation),
                      glm::sin(elevation),
@@ -660,10 +668,11 @@ void drawBeam() {
     beamShader.useShaderProgram();
     beamShader.setMat4("viewProjection", projection * view);
     beamShader.setVec3("top", shipPosition);
-    beamShader.setFloat("bottom", COW_CENTER.y - BEAM_BASE_OFFSET);
+    beamShader.setFloat("bottom", cowCenter.y - 12.0f);
     beamShader.setFloat("sceneScale", SCENE_SCALE);
     beamShader.setFloat("strength", beamStrength);
-    beamShader.setInt("segments", BEAM_SEGMENTS);
+    constexpr int beamSegments = 64;
+    beamShader.setInt("segments", beamSegments);
 
     glEnable(GL_BLEND);
     glBlendFunc(GL_ONE, GL_ONE);
@@ -671,7 +680,7 @@ void drawBeam() {
     glDisable(GL_CULL_FACE);
     glBindVertexArray(emptyVAO);
     // Doua varfuri pe segment, plus prima pereche pentru inchiderea cercului.
-    glDrawArrays(GL_TRIANGLE_STRIP, 0, 2 * (BEAM_SEGMENTS + 1));
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, 2 * (beamSegments + 1));
     glBindVertexArray(0);
     glEnable(GL_CULL_FACE);
     glDepthMask(GL_TRUE);
@@ -683,43 +692,33 @@ void renderScene() {
     updateDayNight();
     updateAbduction();
     glm::vec3 sun = getSunDirection();
-    glm::vec3 direction = sun.y < 0.0f ? -sun : sun;
+    glm::vec3 lightDir = sun.y < 0.0f ? -sun : sun;
 
-    renderShadowPass(direction);
-    glm::vec3 shipLight = shipPosition - glm::vec3(0, LIGHT_OFFSET, 0);
-    if (!renderPointShadow(HEADLIGHT_COUNT, shipLight, UFO_SHADOW_FAR)) {
+    renderShadowPass(lightDir);
+    // Sursa se afla la 13 unitati sub centrul navei.
+    glm::vec3 shipLight = shipPosition - glm::vec3(0, 13.0f, 0);
+    if (!renderPointShadow(headlightCount, shipLight, ufoShadowFar)) {
         std::cerr << "UFO shadow framebuffer is incomplete" << std::endl;
         glfwSetWindowShouldClose(glWindow, GL_TRUE);
         return;
     }
-    glm::vec3 fogColor = glm::mix(DAY_FOG_COLOR, NIGHT_FOG_COLOR, nightFactor);
-    renderMainPass(direction, fogColor, shipLight);
+    glm::vec3 fogColor = glm::mix(glm::vec3(0.52f, 0.65f, 0.78f), glm::vec3(0.016f, 0.033f, 0.069f), nightFactor);
+    renderMainPass(lightDir, fogColor, shipLight);
     skybox.draw(view, projection, sun, nightFactor, fogEnabled ? &fogColor : nullptr);
     drawBeam();
     if (!showCascades && renderMode != RenderMode::Wireframe) {
-        float bloomFactor = glm::smoothstep(BLOOM_START, BLOOM_FULL, nightFactor);
+        float bloomFactor = glm::smoothstep(0.2f, 0.85f, nightFactor);
         bloom.draw(retina_width, retina_height, BLOOM_INTENSITY * bloomFactor);
     }
 }
 
 void cleanup() {
-    ground.cleanup();
-    mountain.cleanup();
-    rocks.cleanup();
-    cow.cleanup();
-    ufo.cleanup();
-    van1.cleanup();
-    van2.cleanup();
-    tablet.cleanup();
-    trees.cleanup();
-    grass.cleanup();
+
     glUseProgram(0);
-    bloom.cleanup();
-    skybox.cleanup();
     glDeleteVertexArrays(1, &emptyVAO);
     beamShader.cleanup();
     sceneShader.cleanup();
-    shadowShader.cleanup();
+    depthMapShader.cleanup();
     pointShadowShader.cleanup();
     glDeleteTextures(1, &pointShadowMaps);
     glDeleteTextures(1, &whiteTexture);
@@ -743,6 +742,7 @@ int main(int argc, const char * argv[]) {
         cleanup();
         return 1;
     }
+    grass.generateGrass(ground, GRASS_DENSITY);
 	initShaders();
 	updateProjection();
     bloom.init();

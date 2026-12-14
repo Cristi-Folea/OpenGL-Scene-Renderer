@@ -1,7 +1,7 @@
 #version 410 core
 
-#define BLOOM_LOD 4.0 // Nivel mipmap mai mare = halou mai larg
-#define BLOOM_THRESHOLD 0.12 // Prag de luminozitate [0, 1]
+#define BLOOM_LOD 4.0
+#define BLOOM_THRESHOLD 0.12 // [0, 1]
 
 in vec2 uv;
 out vec4 color;

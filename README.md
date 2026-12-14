@@ -24,21 +24,50 @@ Scena conține un Mercedes-Benz, terenul, șoseaua și restaurantul. Modelele su
 
 | Fișier | Exemple de setări |
 |---|---|
-| `Bloom.hpp` | `BLOOM_INTENSITY`, `BLOOM_START`, `BLOOM_FULL` |
-| `Camera.hpp` | Viteza, sensibilitatea, câmpul vizual și limitele de vizibilitate |
-| `Skybox.hpp` | Numărul de fețe și unitățile de textură pentru zi și noapte |
-| `Mesh.hpp` | Materialele implicite, pragul de transparență și formatul vertecșilor |
-| `main.cpp` | Fereastra, transformările scenei, umbrele, tranziția zi/noapte și culorile luminii și ceții |
-| `shaders/bloom.frag` | Nivelul de estompare și pragul de luminozitate |
-| `shaders/skybox.frag` | Culoarea apusului, dimensiunea și strălucirea soarelui și a lunii |
-| `shaders/shaderStart.frag` | Farurile, restaurantul, filtrarea PCF, bias-ul și culorile cascadelor |
+| `main.cpp` | `SCENE_SCALE`, `LIFT_SECONDS`, `TRANSITION_SECONDS`, `SHADOW_WIDTH`, `SHADOW_HEIGHT`, `POINT_SHADOW_SIZE` |
+| `Camera.hpp` | `INITIAL_CAMERA_SPEED`, `MOUSE_SENSITIVITY`, `CAMERA_INERTIA`, `INITIAL_FOV`, `FAR_PLANE` |
+| `Mesh.hpp` | `ALPHA_CUTOFF` |
+| `Bloom.hpp` | `BLOOM_INTENSITY` |
+| `shaders/bloom.frag` | `BLOOM_LOD`, `BLOOM_THRESHOLD` |
+| `shaders/shaderStart.frag` | `FOG_DENSITY`, `FOG_START`, `HEADLIGHT_RANGE`, `HEADLIGHT_COLOR`, `UFO_RANGE`, `UFO_COLOR`, `UFO_POWER`, `BEAM_POWER` |
+| `shaders/beam.frag` | `BEAM_COLOR` |
 
-După modificarea unei setări C++, recompilează proiectul. Pentru modificări GLSL, repornește aplicația. Păstrează sincronizate `CASCADE_COUNT` și locațiile atributelor de vertex între C++ și GLSL.
+Dup? modificarea unei set?ri C++, recompileaz? proiectul. Pentru modific?ri GLSL, reporne?te aplica?ia.
+
+## Iarba procedurală și vântul
+
+În [Model3D.cpp](Model3D.cpp), `generateGrass()` distribuie rădăcinile pe triunghiurile terenului la pornire. Numărul de fire depinde de aria proiectată pe planul XZ și de `GRASS_DENSITY` din [main.cpp](main.cpp). Pentru fiecare rădăcină păstrăm poziția, normala terenului și două numere aleatoare în `vTexCoords`.
+
+### Cum construim un fir de iarbă (blade of grass)
+
+În [Mesh.cpp](Mesh.cpp), `glDrawArraysInstanced(GL_TRIANGLES, 0, 3, ...)` desenează câte un triunghi pentru fiecare rădăcină. Prin `glVertexAttribDivisor(i, 1)`, cele trei vârfuri ale unui fir primesc aceleași date. În [shaderStart.vert](shaders/shaderStart.vert), `gl_VertexID` le diferențiază.
+
+```glsl
+bool tip = gl_VertexID == 2;
+float width = gl_VertexID == 0 ? -0.12 : 0.12;
+```
+
+| `gl_VertexID` | `tip` | Poziție față de rădăcină |
+|---|---|---|
+| 0 | fals | Un capăt al bazei, la `-0.12 * dir` |
+| 1 | fals | Celălalt capăt, la `+0.12 * dir` |
+| 2 | adevărat | Vârful mobil. Aici ignorăm `width`. |
+
+`width` este deplasarea cu semn față de centru. Baza are lățimea totală **0,24** și intră cu 0,06 unități în sol. Orientarea sa în planul XZ este `dir = vec2(cos(angle), sin(angle))`, unde `angle = uv.x * 2π`. Fiecare fir primește astfel o orientare stabilă.
+
+În repaus, înălțimea este `0.55 + 0.65 * uv.y`, între 0,55 și 1,20 unități. Vârful se înclină cu 0,22 unități perpendicular pe bază, în direcția `vec2(-dir.y, dir.x)`. La final, shaderul setează `uv.x` la 0 pentru bază și la 1 pentru vârf. [Shaderul de fragment](shaders/shaderStart.frag) folosește valoarea interpolată pentru a trece de la verde închis la verde deschis.
+
+### Cum se formează vârtejurile
+
+Doar vârful se mișcă. Două centre se deplasează pe teren în funcție de timpul în secunde. Pentru fiecare centru, `vortex()` rotește cu 90° vectorul de la centru la rădăcină. Astfel, firele se apleacă de-a lungul unui cerc. Semnele opuse ale lui `spin` dau sensuri de rotație opuse.
+
+Vântul crește treptat din centrul vârtejului, atinge maximul între razele 7 și 9 și dispare la raza 38. O undă sinusoidală mai slabă mișcă iarba și în afara vârtejurilor. Prin normalizare păstrăm distanța dintre rădăcină și vârf, astfel încât firul se apleacă fără să se alungească.
 
 ## Controale
 
 | Control | Acțiune |
 |---|---|
+| Enter | Pornește sau oprește turul de 27,5 secunde. La 5,5 s începe trecerea la noapte lângă dube. La 16,5 s camera urmărește ridicarea vacii spre OZN. |
 | Mouse | Rotirea camerei |
 | W / A / S / D | Deplasarea camerei |
 | Space / Left Ctrl | Deplasare în sus / jos |
@@ -69,9 +98,15 @@ Pentru bloom, `fullscreen.vert` desenează un dreptunghi din două triunghiuri p
 
 ## Cum funcționează randarea umbrelor
 
-Camera împarte scena în patru intervale de adâncime, cu limite la 15, 60, 250 și 1000 de unități. Pentru fiecare interval, scena este randată din direcția luminii într-un strat al unei texturi de adâncime de 2048 × 2048. Proiecția fiecărei cascade urmărește camera în pași de un texel pentru a reduce tremurul umbrelor.
+Implementarea adaptează Lab9 la patru cascade. În prima etapă, `computeLightSpaceTrMatrix` calculează matricea fiecărei cascade, iar `RenderTheScene` desenează obiectele cu `depthMapShader` în `shadowMapFBO`. Fiecare strat din `depthMapTexture` stochează adâncimile unei cascade.
 
-Fragment shader-ul alege cascada după adâncimea în spațiul camerei. Filtrarea PCF folosește 3 × 3 eșantioane, iar corecția de adâncime depinde de înclinarea suprafeței. În ultimele 10% din distanța până la fiecare limită interioară, shader-ul combină umbrele din două cascade vecine.
+În etapa de randare din perspectiva camerei, `shaderStart.vert` calculează `fragPosLightSpace` pentru fiecare cascadă. În `shaderStart.frag`, `computeShadow()` compară `currentDepth` cu `closestDepth` din stratul selectat. Umbra atenuează componentele difuză și speculară ale luminii direcționale.
+
+Camera împarte scena în patru intervale de adâncime, cu limite la 15, 60, 250 și 1000 de unități. Pentru fiecare interval, scena este randată din direcția luminii într-un strat al unei texturi de adâncime de 2048 × 2048.
+
+Shaderul selectează o singură cascadă în funcție de adâncimea fragmentului în spațiul camerei. Pentru lumina direcțională, corecția de adâncime depinde de înclinarea suprafeței și de rezoluția texturii. Pentru faruri și OZN, corecția este fixă, de 0,2 unități OBJ.
+
+Ceața pe obiecte crește liniar cu distanța de la cameră după pragul `FOG_START`. Parametrul `FOG_DENSITY` controlează cât de repede crește intensitatea ceții.
 
 ## Organizarea proiectului
 

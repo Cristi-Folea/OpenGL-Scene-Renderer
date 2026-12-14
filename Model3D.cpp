@@ -3,6 +3,7 @@
 #include <sstream>
 #include <map>
 #include <utility>
+#include <random>
 
 namespace gps {
 
@@ -16,6 +17,51 @@ namespace gps {
 
         return ReadOBJ(fileName, basePath);
 	}
+
+    void Model3D::generateGrass(const Model3D& terrain, float density) {
+        std::mt19937 rng(42);
+        std::uniform_real_distribution<float> distribution(0, 1);
+        auto rand01 = [&]() { return distribution(rng); };
+
+        auto randomPoint = [&](glm::vec3 a, glm::vec3 ab, glm::vec3 ac) {
+            float u = rand01();
+            float v = rand01();
+            // Reflectam punctele din afara triunghiului inapoi in interior.
+            if (u + v > 1) {
+                u = 1 - u;
+                v = 1 - v;
+            }
+            return a + u * ab + v * ac;
+        };
+
+        std::vector<Vertex> roots;
+        for (const auto& mesh : terrain.meshes) {
+            const auto& vertices = mesh.vertices;
+            for (size_t i = 0; i + 2 < vertices.size(); i += 3) {
+                glm::vec3 a = vertices[i].Position;
+                glm::vec3 ab = vertices[i + 1].Position - a;
+                glm::vec3 ac = vertices[i + 2].Position - a;
+                glm::vec3 normal = glm::cross(ab, ac);
+                if (normal.y <= 0) continue;
+
+                float areaXZ = normal.y * 0.5f;
+                int count = int(areaXZ * density + rand01());
+                normal = glm::normalize(normal);
+                for (int j = 0; j < count; ++j) {
+                    glm::vec3 position = randomPoint(a, ab, ac);
+                    roots.push_back({position, normal, {rand01(), rand01()}});
+                }
+            }
+        }
+        if (roots.empty()) return;
+        Mesh& grassMesh = meshes.emplace_back(std::move(roots), Material{});
+        grassMesh.grass = true;
+        // O pozitie, o normala si doua valori aleatoare pentru fiecare fir.
+        glBindVertexArray(grassMesh.getBuffers().VAO);
+        for (int i = 0; i < 3; ++i)
+            glVertexAttribDivisor(i, 1);
+        glBindVertexArray(0);
+    }
 
 	// Draw each mesh from the model
 	void Model3D::Draw(gps::Shader& shaderProgram, GLuint whiteTexture, bool depthPass) {
@@ -31,7 +77,6 @@ namespace gps {
 		tinyobj::attrib_t attrib;
 		std::vector<tinyobj::shape_t> shapes;
 		std::vector<tinyobj::material_t> materials;
-
 
 		std::string err;
 		bool ret = tinyobj::LoadObj(&attrib, &shapes, &materials, &err, fileName.c_str(), basePath.c_str(), GL_TRUE);
@@ -122,19 +167,19 @@ namespace gps {
     Vertex Model3D::ReadVertex(const tinyobj::attrib_t& attrib, const tinyobj::index_t& index) {
         Vertex vertex;
         const auto& positions = attrib.vertices;
-        int pos = POSITION_COMPONENTS * index.vertex_index;
+        int pos = 3 * index.vertex_index;
         vertex.Position = glm::vec3(positions[pos], positions[pos + 1], positions[pos + 2]);
 
         vertex.Normal = glm::vec3(0, 1, 0);
         if (index.normal_index >= 0) {
             const auto& normals = attrib.normals;
-            int n = NORMAL_COMPONENTS * index.normal_index;
+            int n = 3 * index.normal_index;
             vertex.Normal = glm::vec3(normals[n], normals[n + 1], normals[n + 2]);
         }
 
         vertex.TexCoords = glm::vec2(0);
         if (index.texcoord_index >= 0) {
-            int uv = UV_COMPONENTS * index.texcoord_index;
+            int uv = 2 * index.texcoord_index;
             vertex.TexCoords = glm::vec2(attrib.texcoords[uv], attrib.texcoords[uv + 1]);
         }
 
@@ -197,8 +242,9 @@ namespace gps {
 	GLuint Model3D::ReadTextureFromFile(const char* file_name, bool srgb) {
 
 		int x, y, n;
-		const int force_channels = STBI_rgb_alpha;
-		unsigned char* image_data = stbi_load(file_name, &x, &y, &n, force_channels);
+		stbi_set_flip_vertically_on_load(true);
+		unsigned char* image_data = stbi_load(file_name, &x, &y, &n, STBI_rgb_alpha);
+		stbi_set_flip_vertically_on_load(false); // Skybox-ul pastreaza orientarea originala.
 
 		if (!image_data) {
 			fprintf(stderr, "ERROR: could not load %s\n", file_name);
@@ -209,27 +255,6 @@ namespace gps {
 			fprintf(
 				stderr, "WARNING: texture %s is not power-of-2 dimensions\n", file_name
 			);
-		}
-
-		int width_in_bytes = x * force_channels;
-		unsigned char *top = NULL;
-		unsigned char *bottom = NULL;
-		unsigned char temp = 0;
-		int half_height = y / 2;
-
-		for (int row = 0; row < half_height; row++) {
-
-			top = image_data + row * width_in_bytes;
-			bottom = image_data + (y - row - 1) * width_in_bytes;
-
-			for (int col = 0; col < width_in_bytes; col++) {
-
-				temp = *top;
-				*top = *bottom;
-				*bottom = temp;
-				top++;
-				bottom++;
-			}
 		}
 
 		GLuint textureID;

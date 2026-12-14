@@ -1,11 +1,10 @@
 #version 410 core
 
-#define FULLSCREEN_VERTEX_COUNT 4
 out vec2 uv;
 
 void main() {
     // Cele patru colturi ale ecranului, desenate cu GL_TRIANGLE_STRIP.
-    vec2 corners[FULLSCREEN_VERTEX_COUNT] = vec2[FULLSCREEN_VERTEX_COUNT](
+    vec2 corners[] = vec2[](
         vec2(-1, -1), vec2(1, -1),
         vec2(-1,  1), vec2(1,  1)
     );

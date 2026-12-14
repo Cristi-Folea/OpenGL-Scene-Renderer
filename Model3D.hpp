@@ -17,6 +17,7 @@ namespace gps {
     public:
         ~Model3D();
         void cleanup();
+        void generateGrass(const Model3D& terrain, float density);
 
 		bool LoadModel(std::string fileName);
 

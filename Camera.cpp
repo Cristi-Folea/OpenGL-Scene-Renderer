@@ -19,7 +19,6 @@ namespace gps {
         return glm::lookAt(cameraPosition, cameraTarget, this->cameraUpDirection);
     }
 
-
     void Camera::move(MOVE_DIRECTION direction, float speed) {
 
         glm::vec3 front = glm::normalize(cameraTarget - cameraPosition);
@@ -60,12 +59,7 @@ namespace gps {
         yaw += xoffset;
         pitch += yoffset;
 
-        if (pitch > MAX_PITCH_DEGREES) {
-            pitch = MAX_PITCH_DEGREES;
-        }
-        if (pitch < -MAX_PITCH_DEGREES) {
-            pitch = -MAX_PITCH_DEGREES;
-        }
+        pitch = glm::clamp(pitch, -89.0f, 89.0f);
 
         glm::vec3 direction;
         direction.x = cos(glm::radians(yaw)) * cos(glm::radians(pitch));

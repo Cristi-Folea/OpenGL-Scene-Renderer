@@ -4,10 +4,10 @@ namespace gps {
     void Bloom::init() {
         shader.loadShader("../shaders/fullscreen.vert", "../shaders/bloom.frag");
         shader.useShaderProgram();
-        shader.setInt("image", BLOOM_TEXTURE_UNIT);
+        shader.setInt("image", 0);
         glGenVertexArrays(1, &vao);
         glGenTextures(1, &scene);
-        glActiveTexture(GL_TEXTURE0 + BLOOM_TEXTURE_UNIT);
+        glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, scene);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
@@ -17,7 +17,7 @@ namespace gps {
     void Bloom::draw(int w, int h, float intensity) {
         if (intensity <= 0.0f || w <= 0 || h <= 0) return;
 
-        glActiveTexture(GL_TEXTURE0 + BLOOM_TEXTURE_UNIT);
+        glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, scene);
         if (w != width || h != height) {
             glTexImage2D(GL_TEXTURE_2D, 0, GL_SRGB8_ALPHA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
@@ -33,7 +33,7 @@ namespace gps {
         shader.setFloat("intensity", intensity);
         glEnable(GL_BLEND);
         glBlendFunc(GL_ONE, GL_ONE);
-        glDrawArrays(GL_TRIANGLE_STRIP, 0, FULLSCREEN_VERTEX_COUNT);
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
         glDisable(GL_BLEND);
         glBindVertexArray(0);
         glEnable(GL_DEPTH_TEST);
